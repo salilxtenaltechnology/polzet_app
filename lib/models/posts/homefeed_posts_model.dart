@@ -147,6 +147,7 @@ class HomeFeedPost {
   final String createdAt;
   final List<HomeFeedPoll> polls;
   final List<PollOptionImage> images;
+  final HomeFeedVideo? video;
   final int likesCount;
   final bool isLikedByCurrentUser;
   final int commentsCount;
@@ -166,6 +167,7 @@ class HomeFeedPost {
     required this.createdAt,
     required this.polls,
     this.images = const [],
+    this.video,
     required this.likesCount,
     required this.isLikedByCurrentUser,
     required this.commentsCount,
@@ -180,13 +182,27 @@ class HomeFeedPost {
 
   factory HomeFeedPost.fromJson(Map<String, dynamic> json) {
     try {
+      final parsedUser = HomeFeedUser.fromJson(
+        json['user'] is Map
+            ? Map<String, dynamic>.from(json['user'] as Map)
+            : <String, dynamic>{},
+      );
+      final rawFollowingStatus = _parseToString(json['following_status']);
+      final resolvedFollowingStatus =
+          (rawFollowingStatus.trim().isNotEmpty &&
+              rawFollowingStatus.trim().toLowerCase() != 'none')
+          ? rawFollowingStatus.trim()
+          : (parsedUser.isChasing && parsedUser.isFollowing
+                ? 'both'
+                : (parsedUser.isChasing
+                      ? 'following'
+                      : (parsedUser.isFollowing
+                            ? 'follower'
+                            : rawFollowingStatus)));
+
       return HomeFeedPost(
         id: _parseToString(json['id']),
-        user: HomeFeedUser.fromJson(
-          json['user'] is Map
-              ? Map<String, dynamic>.from(json['user'] as Map)
-              : <String, dynamic>{},
-        ),
+        user: parsedUser,
         description: _parseToString(json['description']),
         createdAt: _parseToString(json['created_at']),
         polls: _parseList<HomeFeedPoll>(
@@ -197,6 +213,11 @@ class HomeFeedPost {
           json['images'],
           (item) => PollOptionImage.fromJson(item),
         ),
+        video: json['video'] is Map
+            ? HomeFeedVideo.fromJson(
+                Map<String, dynamic>.from(json['video'] as Map),
+              )
+            : null,
         likesCount: _parseToInt(json['likes_count']),
         isLikedByCurrentUser: json['is_liked_by_current_user'] == true,
         commentsCount: _parseToInt(json['comments_count']),
@@ -204,7 +225,7 @@ class HomeFeedPost {
           json['view_likes'] ?? json['likes'],
           (item) => HomeFeedLikeUser.fromJson(item),
         ),
-        followingStatus: _parseToString(json['following_status']),
+        followingStatus: resolvedFollowingStatus,
         sharesCount: _parseToInt(json['shares_count']),
         isPolledByCurrentUser: json['is_polled_by_current_user'] == true,
         isSaved: json['is_saved'] == true,
@@ -230,6 +251,7 @@ class HomeFeedPost {
       'created_at': createdAt,
       'polls': polls.map((poll) => poll.toJson()).toList(),
       'images': images.map((image) => image.toJson()).toList(),
+      'video': video?.toJson(),
       'likes_count': likesCount,
       'is_liked_by_current_user': isLikedByCurrentUser,
       'comments_count': commentsCount,
@@ -274,6 +296,138 @@ class HomeFeedPost {
       }
     }
     return result;
+  }
+}
+
+class HomeFeedVideo {
+  final String videoUrl;
+  final String thumbnailUrl;
+  final String processingStatus;
+  final int processingProgress;
+  final double duration;
+  final int fileSize;
+  final int originalFileSize;
+  final int width;
+  final int height;
+  final double fps;
+
+  HomeFeedVideo({
+    required this.videoUrl,
+    required this.thumbnailUrl,
+    this.processingStatus = '',
+    this.processingProgress = 0,
+    this.duration = 0.0,
+    this.fileSize = 0,
+    this.originalFileSize = 0,
+    this.width = 0,
+    this.height = 0,
+    this.fps = 0.0,
+  });
+
+  bool get hasPlayableVideo => videoUrl.trim().isNotEmpty;
+
+  bool get isProcessing {
+    if (hasPlayableVideo) return false;
+    final status = processingStatus.trim().toLowerCase();
+    if (status == 'failed' || status == 'error') return false;
+    if (status.isNotEmpty && status != 'completed') return true;
+    return thumbnailUrl.trim().isEmpty;
+  }
+
+  bool get hasVideoContent =>
+      hasPlayableVideo || thumbnailUrl.trim().isNotEmpty || isProcessing;
+
+  bool get hasResolution => width > 0 && height > 0;
+
+  bool get isHorizontal => !hasResolution || width >= height;
+
+  bool get isVertical => hasResolution && height > width;
+
+  double get aspectRatio {
+    if (width > 0 && height > 0) {
+      return width / height;
+    }
+    return 16 / 9;
+  }
+
+  double feedAspectRatio({
+    double minVerticalAspectRatio = 0.8,
+    double maxHorizontalAspectRatio = 1.91,
+  }) {
+    final ratio = aspectRatio;
+    if (ratio < 1.0) {
+      return ratio.clamp(minVerticalAspectRatio, 1.0);
+    }
+    return ratio.clamp(1.0, maxHorizontalAspectRatio);
+  }
+
+  String resolvedVideoUrl(String baseUrl) {
+    final trimmed = videoUrl.trim();
+    if (trimmed.isEmpty) return '';
+    if (trimmed.startsWith('http')) return trimmed;
+    if (trimmed.startsWith('/')) return '$baseUrl$trimmed';
+    return '$baseUrl/$trimmed';
+  }
+
+  String resolvedThumbnailUrl(String baseUrl) {
+    final trimmed = thumbnailUrl.trim();
+    if (trimmed.isEmpty) return '';
+    if (trimmed.startsWith('http') || trimmed.startsWith('data:image')) {
+      return trimmed;
+    }
+    if (trimmed.startsWith('/')) return '$baseUrl$trimmed';
+    return '$baseUrl/$trimmed';
+  }
+
+  factory HomeFeedVideo.fromJson(Map<String, dynamic> json) {
+    return HomeFeedVideo(
+      videoUrl: _parseToString(json['video_url'] ?? json['url']),
+      thumbnailUrl: _parseToString(json['thumbnail_url'] ?? json['thumbnail']),
+      processingStatus: _parseToString(json['processing_status']),
+      processingProgress: _parseToInt(json['processing_progress']),
+      duration: _parseToDouble(json['duration']),
+      fileSize: _parseToInt(json['file_size']),
+      originalFileSize: _parseToInt(json['original_file_size']),
+      width: _parseToInt(json['width']),
+      height: _parseToInt(json['height']),
+      fps: _parseToDouble(json['fps']),
+    );
+  }
+
+  Map<String, dynamic> toJson() {
+    return {
+      'video_url': videoUrl,
+      'thumbnail_url': thumbnailUrl,
+      'processing_status': processingStatus,
+      'processing_progress': processingProgress,
+      'duration': duration,
+      'file_size': fileSize,
+      'original_file_size': originalFileSize,
+      'width': width,
+      'height': height,
+      'fps': fps,
+    };
+  }
+
+  static int _parseToInt(dynamic value) {
+    if (value == null) return 0;
+    if (value is int) return value;
+    if (value is num) return value.toInt();
+    if (value is String) return int.tryParse(value) ?? 0;
+    return int.tryParse(value.toString()) ?? 0;
+  }
+
+  static double _parseToDouble(dynamic value) {
+    if (value == null) return 0.0;
+    if (value is double) return value;
+    if (value is num) return value.toDouble();
+    if (value is String) return double.tryParse(value) ?? 0.0;
+    return 0.0;
+  }
+
+  static String _parseToString(dynamic value) {
+    if (value == null) return '';
+    return value.toString();
   }
 }
 
@@ -338,6 +492,8 @@ class HomeFeedUser {
   final String username;
   final String? profileImage;
   final String? location;
+  final bool isChasing;
+  final bool isFollowing;
 
   HomeFeedUser({
     required this.userid,
@@ -346,6 +502,8 @@ class HomeFeedUser {
     required this.lastName,
     this.profileImage,
     this.location,
+    this.isChasing = false,
+    this.isFollowing = false,
   });
 
   String get firstLetter {
@@ -376,6 +534,8 @@ class HomeFeedUser {
       username: _parseToString(json['username']),
       profileImage: profileImg,
       location: json['location']?.toString(),
+      isChasing: json['is_chasing'] == true,
+      isFollowing: json['is_following'] == true,
     );
   }
 
@@ -387,6 +547,8 @@ class HomeFeedUser {
       'username': username,
       'profile_image': profileImage,
       'location': location,
+      'is_chasing': isChasing,
+      'is_following': isFollowing,
     };
   }
 
@@ -425,7 +587,7 @@ class HomeFeedPoll {
       question: _parseToString(json['question']),
       type: _parseToString(json['type']),
       pollType: _parseToString(json['poll_type']),
-      vottingType: _parseToString(json['voting_type']),
+      vottingType: _parseToString(json['voting_type'] ?? json['vote_type']),
       maxOptions: _parseToInt(json['max_options']),
       options: _parseList<HomeFeedPollOption>(
         json['options'],

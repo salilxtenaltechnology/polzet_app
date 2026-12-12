@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:polzet_app/screens/home/new poll/widgets/poll_keyboard_dismiss_wrapper.dart';
+import 'package:polzet_app/screens/home/create/poll/widgets/poll_keyboard_dismiss_wrapper.dart';
 import 'package:polzet_app/widgets/text_field/secondry_textfield.dart';
 
 void main() {

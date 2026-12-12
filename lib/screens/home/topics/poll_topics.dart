@@ -13,12 +13,12 @@ import '../../../mixin/utility_mixins.dart';
 import '../../../models/poll/poll_topic_model.dart';
 import '../../../widgets/image/app_cached_network_image.dart';
 import '../../../widgets/shimmer/topic_card_shimmer.dart';
-import '../new poll/type/new_anonymous_poll.dart';
-import '../new poll/type/new_battel_poll.dart';
-import '../new poll/type/new_hot_take_poll.dart';
-import '../new poll/type/new_image_poll.dart';
-import '../new poll/type/new_text_poll.dart';
-import '../new poll/type/new_this_or_that.dart';
+import '../create/poll/type/new_anonymous_poll.dart';
+import '../create/poll/type/new_battel_poll.dart';
+import '../create/poll/type/new_hot_take_poll.dart';
+import '../create/poll/type/new_image_poll.dart';
+import '../create/poll/type/new_text_poll.dart';
+import '../create/poll/type/new_this_or_that.dart';
 import 'poll_ideas.dart';
 
 class PollTopics extends StatefulWidget {

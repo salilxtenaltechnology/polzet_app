@@ -5,18 +5,18 @@ import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:provider/provider.dart';
 
-import '../../../../api/app_api.dart';
-import '../../../../core/themes/app_text_colors.dart';
-import '../../../../core/themes/app_text_styles.dart';
-import '../../../../data/token/shared_preferences.dart';
-import '../../../../gen/assets.gen.dart';
-import '../../../../languages/l10n/generated/app_localizations.dart';
-import '../../../../provider/user_provider.dart';
-import '../../../../widgets/appbar/common_appbar.dart';
-import '../../../../widgets/button/primary_button.dart';
-import '../../../../widgets/custom_text_styles.dart';
-import '../../../../widgets/show_toast.dart';
-import '../../../../widgets/text_field/secondry_textfield.dart';
+import '../../../../../api/app_api.dart';
+import '../../../../../core/themes/app_text_colors.dart';
+import '../../../../../core/themes/app_text_styles.dart';
+import '../../../../../data/token/shared_preferences.dart';
+import '../../../../../gen/assets.gen.dart';
+import '../../../../../languages/l10n/generated/app_localizations.dart';
+import '../../../../../provider/user_provider.dart';
+import '../../../../../widgets/appbar/common_appbar.dart';
+import '../../../../../widgets/button/primary_button.dart';
+import '../../../../../widgets/custom_text_styles.dart';
+import '../../../../../widgets/show_toast.dart';
+import '../../../../../widgets/text_field/secondry_textfield.dart';
 
 class PopularTopic {
   final String title;

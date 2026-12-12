@@ -11,7 +11,8 @@ import '../../../core/themes/app_text_styles.dart';
 import '../../../gen/assets.gen.dart';
 import '../../../languages/l10n/generated/app_localizations.dart';
 import '../../../widgets/appbar/common_appbar.dart';
-import '../new poll/add_new_poll.dart';
+import 'poll/new_poll.dart';
+import 'flicks/create_flicks.dart';
 import 'post/create_post.dart';
 
 class Create extends StatefulWidget {
@@ -55,7 +56,7 @@ class _CreateState extends State<Create> {
                     PageTransition(
                       type: PageTransitionType.topToBottom,
                       duration: const Duration(microseconds: 200),
-                      child: const AddNewPoll(),
+                      child: const NewPoll(),
                     ),
                   );
                 },
@@ -73,6 +74,23 @@ class _CreateState extends State<Create> {
                       type: PageTransitionType.topToBottom,
                       duration: const Duration(microseconds: 200),
                       child: const CreatePost(),
+                    ),
+                  );
+                },
+              ),
+            ),
+             _buildCard(
+              child: _buildNavTile(
+                icon: Assets.images.icFlicks.path,
+                title: 'Create Flicks',
+                subtitle: 'Create and share short videos',
+                onTap: () {
+                  Navigator.push(
+                    context,
+                    PageTransition(
+                      type: PageTransitionType.topToBottom,
+                      duration: const Duration(microseconds: 200),
+                      child: const CreateFlicks(),
                     ),
                   );
                 },
@@ -129,7 +147,7 @@ class _CreateState extends State<Create> {
       ),
       child: Image.asset(
         image,
-        color: Theme.of(context).colorScheme.onPrimary.withOpacity(0.7),
+        color: Theme.of(context).colorScheme.onPrimary.withOpacity(0.8),
       ),
     );
   }

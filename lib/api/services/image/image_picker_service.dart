@@ -247,6 +247,78 @@ class ImagePickerService {
     return null;
   }
 
+  /// Picks a video from Camera or Gallery using the system picker.
+  static Future<File?> pickVideo({
+    required BuildContext context,
+    bool allowCamera = true,
+    Duration maxDuration = const Duration(seconds: 30),
+  }) async {
+    String? source = 'gallery';
+    if (allowCamera) {
+      source = await showImageSourceDialog(
+        context,
+        allowCamera: allowCamera,
+      );
+      if (source == null) return null;
+    }
+
+    final XFile? pickedFile = await _systemPicker.pickVideo(
+      source: source == 'camera' ? ImageSource.camera : ImageSource.gallery,
+      maxDuration: source == 'camera' ? maxDuration : null,
+    );
+    if (pickedFile != null) {
+      return File(pickedFile.path);
+    }
+    return null;
+  }
+
+  /// Shows a modal bottom sheet allowing the user to pick Photos or Video.
+  static Future<String?> showMediaTypeDialog(BuildContext context) async {
+    return showModalBottomSheet<String>(
+      context: context,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (context) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 24, horizontal: 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 40,
+                height: 4,
+                margin: const EdgeInsets.only(bottom: 20),
+                decoration: BoxDecoration(
+                  color: Colors.grey.withOpacity(0.3),
+                  borderRadius: BorderRadius.circular(100),
+                ),
+              ),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  _buildSourceItem(
+                    context: context,
+                    icon: FeatherIcons.image,
+                    label: AppLocalizations.of(context)!.images,
+                    onTap: () => Navigator.pop(context, 'image'),
+                  ),
+                  SizedBox(width: 40.w),
+                  _buildSourceItem(
+                    context: context,
+                    icon: Icons.videocam_outlined,
+                    label: 'Video',
+                    onTap: () => Navigator.pop(context, 'video'),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   /// Shows the image source selection modal (Camera / Gallery)
   static Future<String?> showImageSourceDialog(
     BuildContext context, {

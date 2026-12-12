@@ -60,6 +60,8 @@ class UserPostModel {
   final String description;
   final DateTime createdAt;
   final List<PostImage> images;
+  final String postType;
+  final HomeFeedVideo? video;
   final List<UserPollQuestion> polls;
   final List<Comment> comments;
   final int likesCount;
@@ -83,6 +85,8 @@ class UserPostModel {
     required this.description,
     required this.createdAt,
     required this.images,
+    this.postType = '',
+    this.video,
     required this.polls,
     required this.comments,
     required this.likesCount,
@@ -135,6 +139,12 @@ class UserPostModel {
               .map((e) => PostImage.fromJson(Map<String, dynamic>.from(e)))
               .toList() ??
           [],
+      postType: (json['post_type'] ?? '').toString(),
+      video: json['video'] is Map
+          ? HomeFeedVideo.fromJson(
+              Map<String, dynamic>.from(json['video'] as Map),
+            )
+          : null,
       polls:
           (json['polls'] as List<dynamic>?)
               ?.whereType<Map>()
@@ -174,6 +184,11 @@ class UserPostModel {
 
   int get commentsCount => comments.isNotEmpty ? comments.length : commentCount;
 
+  bool get hasVideo => video != null && video!.hasVideoContent;
+
+  bool get hasPostContent =>
+      images.isNotEmpty || hasVideo || description.trim().isNotEmpty;
+
   bool get hasPollImages {
     final isPolzetAi = user.trim().toLowerCase() == 'polzet_ai';
     return (isPolzetAi && images.isNotEmpty) ||
@@ -206,6 +221,8 @@ class UserPostModel {
       'description': description,
       'created_at': createdAt.toIso8601String(),
       'images': images.map((e) => e.toJson()).toList(),
+      'post_type': postType,
+      if (video != null) 'video': video!.toJson(),
       'polls': polls.map((e) => e.toJson()).toList(),
       'comments': comments.map((e) => e.toJson()).toList(),
       'likes_count': likesCount,
@@ -230,6 +247,8 @@ class UserPostModel {
     String? description,
     DateTime? createdAt,
     List<PostImage>? images,
+    String? postType,
+    HomeFeedVideo? video,
     List<UserPollQuestion>? polls,
     List<Comment>? comments,
     int? likesCount,
@@ -253,6 +272,8 @@ class UserPostModel {
       description: description ?? this.description,
       createdAt: createdAt ?? this.createdAt,
       images: images ?? this.images,
+      postType: postType ?? this.postType,
+      video: video ?? this.video,
       polls: polls ?? this.polls,
       comments: comments ?? this.comments,
       likesCount: likesCount ?? this.likesCount,

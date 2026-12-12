@@ -8,29 +8,31 @@ import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:provider/provider.dart';
 
-import '../../../../api/api_service.dart';
-import '../../../../api/services/image/image_picker_service.dart';
-import '../../../../core/constants/app_colors.dart';
-import '../../../../core/constants/app_radius.dart';
-import '../../../../core/themes/app_text_colors.dart';
-import '../../../../core/themes/app_text_styles.dart';
-import '../../../../data/token/shared_preferences.dart';
-import '../../../../gen/assets.gen.dart';
-import '../../../../languages/l10n/generated/app_localizations.dart';
-import '../../../../provider/user_provider.dart';
-import '../../../../widgets/appbar/common_appbar.dart';
-import '../../../../widgets/banner/ai_generation_limit_banner.dart';
-import '../../../../widgets/button/primary_button.dart';
-import '../../../../widgets/button/generate_question_button.dart';
-import '../../../../widgets/button/generate_description_button.dart';
-import '../../../../widgets/custom_text_styles.dart';
-import '../../../../widgets/dotted_border/dotted_border.dart';
-import '../../../../widgets/show_toast.dart';
-import '../../../../widgets/text_field/secondry_textfield.dart';
-import '../../../../api/services/image/image_preview_crop_screen.dart';
-import '../../../../models/poll/inspired_poll_data.dart';
+import '../../../../../api/api_service.dart';
+import '../../../../../api/services/image/image_picker_service.dart';
+import '../../../../../core/constants/app_colors.dart';
+import '../../../../../core/constants/app_radius.dart';
+import '../../../../../core/themes/app_text_colors.dart';
+import '../../../../../core/themes/app_text_styles.dart';
+import '../../../../../data/token/shared_preferences.dart';
+import '../../../../../gen/assets.gen.dart';
+import '../../../../../languages/l10n/generated/app_localizations.dart';
+import '../../../../../provider/user_provider.dart';
+import '../../../../../widgets/appbar/common_appbar.dart';
+import '../../../../../widgets/banner/ai_generation_limit_banner.dart';
+import '../../../../../widgets/button/primary_button.dart';
+import '../../../../../widgets/button/generate_question_button.dart';
+import '../../../../../widgets/button/generate_description_button.dart';
+import '../../../../../widgets/custom_text_styles.dart';
+import '../../../../../widgets/dotted_border/dotted_border.dart';
+import '../../../../../widgets/show_toast.dart';
+import '../../../../../widgets/text_field/secondry_textfield.dart';
+import '../../../../../api/services/image/image_preview_crop_screen.dart';
+import '../../../../../models/poll/inspired_poll_data.dart';
+import '../../../../../mixin/utility_mixins.dart';
 import '../widgets/inspired_poll_card.dart';
 import '../widgets/poll_keyboard_dismiss_wrapper.dart';
+import '../share/share_poll_screen.dart';
 
 class NewImagePoll extends StatefulWidget {
   final String? initialQuestion;
@@ -54,7 +56,7 @@ class NewImagePoll extends StatefulWidget {
   State<NewImagePoll> createState() => _NewImagePollState();
 }
 
-class _NewImagePollState extends State<NewImagePoll> {
+class _NewImagePollState extends State<NewImagePoll> with UtilityMixin {
   int _currentStep = 0;
   final ScrollController _scrollController = ScrollController();
 
@@ -348,14 +350,42 @@ class _NewImagePollState extends State<NewImagePoll> {
               .trim() ??
           '';
 
+      // Automatically generate hashtags after generating description
+      Map<String, dynamic>? hashtagResponse;
+      try {
+        hashtagResponse = await service.generateHashtags(
+          question: question,
+          description: descriptionText,
+        );
+        debugPrint('generateHashtags response: $hashtagResponse');
+        if (hashtagResponse['remaining'] != null ||
+            hashtagResponse['data']?['remaining'] != null) {
+          _updateAiLimitFromResponse(hashtagResponse);
+        }
+      } catch (e) {
+        debugPrint('generateHashtags error: $e');
+      }
+
       final dynamic rawHashtags =
-          descResponse['hashtags'] ?? descResponse['data']?['hashtags'];
+          hashtagResponse?['hashtags'] ??
+          hashtagResponse?['data']?['hashtags'] ??
+          hashtagResponse?['tags'] ??
+          hashtagResponse?['data']?['tags'] ??
+          descResponse['hashtags'] ??
+          descResponse['data']?['hashtags'];
       List<String> hashtagsList = [];
       if (rawHashtags is List) {
-        hashtagsList = rawHashtags
-            .map((e) => e.toString().trim())
-            .where((e) => e.isNotEmpty)
-            .toList();
+        for (final item in rawHashtags) {
+          if (item is Map) {
+            final val = (item['name'] ?? item['hashtag'] ?? item['tag'])
+                ?.toString()
+                .trim();
+            if (val != null && val.isNotEmpty) hashtagsList.add(val);
+          } else if (item != null) {
+            final val = item.toString().trim();
+            if (val.isNotEmpty) hashtagsList.add(val);
+          }
+        }
       } else if (rawHashtags is String) {
         hashtagsList = rawHashtags
             .split(RegExp(r'[\s,]+'))
@@ -724,6 +754,41 @@ class _NewImagePollState extends State<NewImagePoll> {
       if (response != null) {
         if (!mounted) return;
         showToast(message: 'New image poll created!');
+
+        final createdQuestion = questionController.text.trim();
+        final createdImages = List<File>.from(_selectedImages);
+        final createdOptions = List<String>.from(
+          labels.where((l) => l.trim().isNotEmpty),
+        );
+
+        String? postId;
+        try {
+          final data = response;
+          debugPrint('addImagePoll response data: $data');
+          final inner = data['data'] is Map
+              ? data['data']
+              : (data['post'] is Map
+                  ? data['post']
+                  : (data['result'] is Map ? data['result'] : data));
+          if (inner is Map) {
+            postId = (inner['id'] ??
+                    inner['uuid'] ??
+                    inner['post_id'] ??
+                    inner['public_id'] ??
+                    data['id'] ??
+                    data['uuid'] ??
+                    data['post_id'])
+                ?.toString();
+          } else if (data['data'] != null && data['data'] is! List) {
+            postId = data['data'].toString();
+          }
+        } catch (e) {
+          debugPrint('Error extracting postId: $e');
+        }
+
+        final currentUsername =
+            Provider.of<UserProvider>(context, listen: false).username ?? '';
+
         questionController.clear();
         descriptionController.clear();
         for (final controller in _labelControllers) {
@@ -740,7 +805,18 @@ class _NewImagePollState extends State<NewImagePoll> {
         });
         // Clear cached posts so the profile screen updates immediately
         Provider.of<UserProvider>(context, listen: false).clearUserPostsCache();
-        Navigator.of(context).pop(response);
+
+        navigationPushReplacement(
+          context,
+          SharePollScreen(
+            question: createdQuestion,
+            images: createdImages,
+            options: createdOptions.isNotEmpty ? createdOptions : null,
+            postId: postId,
+            username: currentUsername,
+            pollType: 'image',
+          ),
+        );
       }
     } catch (e) {
       if (kDebugMode) {

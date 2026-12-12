@@ -130,6 +130,10 @@ class $AssetsImagesGen {
   AssetGenImage get icAddUser =>
       const AssetGenImage('assets/images/ic_add_user.png');
 
+  /// File path: assets/images/ic_adjust.png
+  AssetGenImage get icAdjust =>
+      const AssetGenImage('assets/images/ic_adjust.png');
+
   /// File path: assets/images/ic_agree.png
   AssetGenImage get icAgree =>
       const AssetGenImage('assets/images/ic_agree.png');
@@ -149,6 +153,10 @@ class $AssetsImagesGen {
   /// File path: assets/images/ic_app_foreground.png
   AssetGenImage get icAppForeground =>
       const AssetGenImage('assets/images/ic_app_foreground.png');
+
+  /// File path: assets/images/ic_app_rating.png
+  AssetGenImage get icAppRating =>
+      const AssetGenImage('assets/images/ic_app_rating.png');
 
   /// File path: assets/images/ic_archive.png
   AssetGenImage get icArchive =>
@@ -177,6 +185,10 @@ class $AssetsImagesGen {
   /// File path: assets/images/ic_book.png
   AssetGenImage get icBook => const AssetGenImage('assets/images/ic_book.png');
 
+  /// File path: assets/images/ic_brightness.png
+  AssetGenImage get icBrightness =>
+      const AssetGenImage('assets/images/ic_brightness.png');
+
   /// File path: assets/images/ic_camera.png
   AssetGenImage get icCamera =>
       const AssetGenImage('assets/images/ic_camera.png');
@@ -192,6 +204,10 @@ class $AssetsImagesGen {
   /// File path: assets/images/ic_clear_chat.png
   AssetGenImage get icClearChat =>
       const AssetGenImage('assets/images/ic_clear_chat.png');
+
+  /// File path: assets/images/ic_contras.png
+  AssetGenImage get icContras =>
+      const AssetGenImage('assets/images/ic_contras.png');
 
   /// File path: assets/images/ic_country.png
   AssetGenImage get icCountry =>
@@ -225,6 +241,10 @@ class $AssetsImagesGen {
   AssetGenImage get icFeedback =>
       const AssetGenImage('assets/images/ic_feedback.png');
 
+  /// File path: assets/images/ic_filter.png
+  AssetGenImage get icFilter =>
+      const AssetGenImage('assets/images/ic_filter.png');
+
   /// File path: assets/images/ic_finance.png
   AssetGenImage get icFinance =>
       const AssetGenImage('assets/images/ic_finance.png');
@@ -233,8 +253,16 @@ class $AssetsImagesGen {
   AssetGenImage get icFiteness =>
       const AssetGenImage('assets/images/ic_fiteness.png');
 
+  /// File path: assets/images/ic_flicks.png
+  AssetGenImage get icFlicks =>
+      const AssetGenImage('assets/images/ic_flicks.png');
+
   /// File path: assets/images/ic_food.png
   AssetGenImage get icFood => const AssetGenImage('assets/images/ic_food.png');
+
+  /// File path: assets/images/ic_frame.png
+  AssetGenImage get icFrame =>
+      const AssetGenImage('assets/images/ic_frame.png');
 
   /// File path: assets/images/ic_game.png
   AssetGenImage get icGame => const AssetGenImage('assets/images/ic_game.png');
@@ -254,6 +282,10 @@ class $AssetsImagesGen {
   /// File path: assets/images/ic_help_support.png
   AssetGenImage get icHelpSupport =>
       const AssetGenImage('assets/images/ic_help_support.png');
+
+  /// File path: assets/images/ic_highlight.png
+  AssetGenImage get icHighlight =>
+      const AssetGenImage('assets/images/ic_highlight.png');
 
   /// File path: assets/images/ic_hot.png
   AssetGenImage get icHot => const AssetGenImage('assets/images/ic_hot.png');
@@ -330,6 +362,14 @@ class $AssetsImagesGen {
   AssetGenImage get icReport =>
       const AssetGenImage('assets/images/ic_report.png');
 
+  /// File path: assets/images/ic_rotate.png
+  AssetGenImage get icRotate =>
+      const AssetGenImage('assets/images/ic_rotate.png');
+
+  /// File path: assets/images/ic_saturation.png
+  AssetGenImage get icSaturation =>
+      const AssetGenImage('assets/images/ic_saturation.png');
+
   /// File path: assets/images/ic_save.png
   AssetGenImage get icSave => const AssetGenImage('assets/images/ic_save.png');
 
@@ -375,6 +415,9 @@ class $AssetsImagesGen {
   AssetGenImage get icTravel =>
       const AssetGenImage('assets/images/ic_travel.png');
 
+  /// File path: assets/images/ic_trim.png
+  AssetGenImage get icTrim => const AssetGenImage('assets/images/ic_trim.png');
+
   /// File path: assets/images/ic_unarchive.png
   AssetGenImage get icUnarchive =>
       const AssetGenImage('assets/images/ic_unarchive.png');
@@ -388,6 +431,10 @@ class $AssetsImagesGen {
 
   /// File path: assets/images/ic_vote.png
   AssetGenImage get icVote => const AssetGenImage('assets/images/ic_vote.png');
+
+  /// File path: assets/images/ic_warmth.png
+  AssetGenImage get icWarmth =>
+      const AssetGenImage('assets/images/ic_warmth.png');
 
   /// File path: assets/images/icon_background.png
   AssetGenImage get iconBackground =>
@@ -527,11 +574,13 @@ class $AssetsImagesGen {
     heart,
     icAccountPrivacy,
     icAddUser,
+    icAdjust,
     icAgree,
     icAiGenerate,
     icAiPick,
     icAnonymous,
     icAppForeground,
+    icAppRating,
     icArchive,
     icAssistant,
     icAvatar,
@@ -539,10 +588,12 @@ class $AssetsImagesGen {
     icBattel,
     icBlockAccount,
     icBook,
+    icBrightness,
     icCamera,
     icChatProfile,
     icChatinfoBlock,
     icClearChat,
+    icContras,
     icCountry,
     icCurrentAffairs,
     icDarkmode,
@@ -551,14 +602,18 @@ class $AssetsImagesGen {
     icEmail,
     icFashion,
     icFeedback,
+    icFilter,
     icFinance,
     icFiteness,
+    icFlicks,
     icFood,
+    icFrame,
     icGame,
     icGoogle,
     icGroup,
     icGroupAvatar,
     icHelpSupport,
+    icHighlight,
     icHot,
     icImagePoll,
     icInspire,
@@ -579,6 +634,8 @@ class $AssetsImagesGen {
     icPublic,
     icRelationships,
     icReport,
+    icRotate,
+    icSaturation,
     icSave,
     icSearch,
     icSecurity,
@@ -591,10 +648,12 @@ class $AssetsImagesGen {
     icTextPoll,
     icThisThat,
     icTravel,
+    icTrim,
     icUnarchive,
     icUser,
     icVerify,
     icVote,
+    icWarmth,
     iconBackground,
     imageIcon,
     inactiveBell,

@@ -4,38 +4,40 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
-import 'package:dio/dio.dart';
 // ignore: depend_on_referenced_packages
 import 'package:http_parser/http_parser.dart';
 import 'package:path/path.dart' as path;
 import 'package:provider/provider.dart';
 
-import '../../../../api/api_service.dart';
-import '../../../../api/app_api.dart';
-import '../../../../api/services/image/image_picker_service.dart';
-import '../../../../core/constants/app_colors.dart';
-import '../../../../core/constants/app_radius.dart';
-import '../../../../core/themes/app_text_colors.dart';
-import '../../../../core/themes/app_text_styles.dart';
-import '../../../../data/token/shared_preferences.dart';
-import '../../../../gen/assets.gen.dart';
-import '../../../../languages/l10n/generated/app_localizations.dart';
-import '../../../../models/poll/inspired_poll_data.dart';
-import '../../../../provider/user_provider.dart';
-import '../../../../widgets/appbar/common_appbar.dart';
-import '../../../../widgets/banner/ai_generation_limit_banner.dart';
-import '../../../../widgets/button/generate_question_button.dart';
-import '../../../../widgets/custom_text_styles.dart';
-import '../../../../widgets/dotted_border/dotted_border.dart';
-import '../../../../widgets/loader.dart';
-import '../../../../widgets/show_toast.dart';
-import '../../../../widgets/text_field/secondry_textfield.dart';
+import '../../../../../api/api_service.dart';
+import '../../../../../api/app_api.dart';
+import '../../../../../api/services/image/image_picker_service.dart';
+import '../../../../../core/constants/app_colors.dart';
+import '../../../../../core/constants/app_radius.dart';
+import '../../../../../core/themes/app_text_colors.dart';
+import '../../../../../core/themes/app_text_styles.dart';
+import '../../../../../data/token/shared_preferences.dart';
+import '../../../../../gen/assets.gen.dart';
+import '../../../../../languages/l10n/generated/app_localizations.dart';
+import '../../../../../provider/user_provider.dart';
+import '../../../../../widgets/appbar/common_appbar.dart';
+import '../../../../../widgets/banner/ai_generation_limit_banner.dart';
+import '../../../../../widgets/button/generate_question_button.dart';
+import '../../../../../models/poll/inspired_poll_data.dart';
+import '../../../../../widgets/custom_text_styles.dart';
+import '../../../../../widgets/dotted_border/dotted_border.dart';
+import '../../../../../widgets/loader.dart';
+import '../../../../../widgets/show_toast.dart';
+import '../../../../../widgets/text_field/secondry_textfield.dart';
+import '../../../../../mixin/utility_mixins.dart';
+import '../share/share_poll_screen.dart';
 import '../widgets/inspired_poll_card.dart';
 import '../widgets/poll_keyboard_dismiss_wrapper.dart';
 
-class NewHotTakePoll extends StatefulWidget {
+class NewBattelPoll extends StatefulWidget {
   final String? initialQuestion;
   final String? initialDescription;
   final List<String>? initialOptions;
@@ -43,7 +45,7 @@ class NewHotTakePoll extends StatefulWidget {
   final InspiredPollData? inspiredData;
   final String? inspiredPostId;
 
-  const NewHotTakePoll({
+  const NewBattelPoll({
     super.key,
     this.initialQuestion,
     this.initialDescription,
@@ -54,21 +56,28 @@ class NewHotTakePoll extends StatefulWidget {
   });
 
   @override
-  State<NewHotTakePoll> createState() => _NewHotTakePollState();
+  State<NewBattelPoll> createState() => _NewBattelPollState();
 }
 
-class _NewHotTakePollState extends State<NewHotTakePoll> {
+class _NewBattelPollState extends State<NewBattelPoll> with UtilityMixin {
   int _currentStep = 0;
   final ScrollController _scrollController = ScrollController();
   final ApiService service = ApiService();
   final TextEditingController questionController = TextEditingController();
   final TextEditingController descriptionController = TextEditingController();
+  final TextEditingController label1Controller = TextEditingController();
+  final TextEditingController label2Controller = TextEditingController();
   final FocusNode questionFocusNode = FocusNode();
-  final _dio = Dio();
+
+  final List<File?> _images = [null, null];
   bool isLoading = false;
+  final _dio = Dio();
+
   String questionErrorText = '';
+  String imageErrorText = '';
+  String label1ErrorText = '';
+  String label2ErrorText = '';
   String categoryErrorText = '';
-  File? _image;
 
   bool _isGeneratingQuestion = false;
   bool _hasGeneratedQuestion = false;
@@ -161,8 +170,21 @@ class _NewHotTakePollState extends State<NewHotTakePoll> {
         widget.initialDescription!.trim().isNotEmpty) {
       descriptionController.text = widget.initialDescription!;
     }
+    if (widget.initialVotingType != null &&
+        widget.initialVotingType!.trim().isNotEmpty) {
+    }
+    if (widget.initialOptions != null && widget.initialOptions!.isNotEmpty) {
+      if (widget.initialOptions!.isNotEmpty) {
+        label1Controller.text = widget.initialOptions![0];
+      }
+      if (widget.initialOptions!.length > 1) {
+        label2Controller.text = widget.initialOptions![1];
+      }
+    }
     _loadSavedAiLimit();
     questionController.addListener(_onQuestionChanged);
+    label1Controller.addListener(_onLabelChanged);
+    label2Controller.addListener(_onLabelChanged);
     _startHintAnimation();
 
     final hasAutoFilled =
@@ -193,6 +215,12 @@ class _NewHotTakePollState extends State<NewHotTakePoll> {
         questionController.text.trim().isNotEmpty) {
       questionErrorText = '';
     }
+    if (mounted) {
+      setState(() {});
+    }
+  }
+
+  void _onLabelChanged() {
     if (mounted) {
       setState(() {});
     }
@@ -264,39 +292,58 @@ class _NewHotTakePollState extends State<NewHotTakePoll> {
     questionController.dispose();
     questionFocusNode.dispose();
     descriptionController.dispose();
+    label1Controller.removeListener(_onLabelChanged);
+    label1Controller.dispose();
+    label2Controller.removeListener(_onLabelChanged);
+    label2Controller.dispose();
     super.dispose();
   }
 
-  Future<void> _pickImage() async {
+  Future<void> _pickMultiImages(int index) async {
     try {
+      int otherSelectedCount = 0;
+      for (int i = 0; i < _images.length; i++) {
+        if (i != index && _images[i] != null) {
+          otherSelectedCount++;
+        }
+      }
+      final int allowedMaxImages = (2 - otherSelectedCount).clamp(1, 2);
+
       final List<File>? pickedFiles = await ImagePickerService.pickMultiImages(
         context: context,
-        maxImages: 1,
+        maxImages: allowedMaxImages,
         allowCamera: true,
       );
 
       if (pickedFiles != null && pickedFiles.isNotEmpty && mounted) {
         setState(() {
-          _image = pickedFiles[0];
+          if (pickedFiles.length >= 2) {
+            _images[0] = pickedFiles[0];
+            _images[1] = pickedFiles[1];
+          } else {
+            _images[index] = pickedFiles[0];
+          }
+          imageErrorText = '';
         });
       }
     } catch (e) {
-      showToast(message: 'Error picking image: ${e.toString()}');
+      showToast(message: 'Error picking images: ${e.toString()}');
     }
   }
 
-  Future<void> _cropCurrentImage() async {
-    if (_image == null) return;
+  Future<void> _cropSingleImage(int index) async {
+    if (index < 0 || index >= _images.length || _images[index] == null) return;
 
-    final croppedFile = await ImagePickerService.cropImage(_image!);
+    final croppedFile = await ImagePickerService.cropImage(_images[index]!);
     if (croppedFile != null && mounted) {
       setState(() {
-        _image = croppedFile;
+        _images[index] = croppedFile;
+        imageErrorText = '';
       });
     }
   }
 
-  void _onTapEditImage() {
+  void _onTapEditImage(int index) {
     final txt = AppTextColors.of(context);
     showModalBottomSheet(
       context: context,
@@ -348,7 +395,7 @@ class _NewHotTakePollState extends State<NewHotTakePoll> {
                 ),
                 onTap: () {
                   Navigator.pop(context);
-                  _cropCurrentImage();
+                  _cropSingleImage(index);
                 },
               ),
               Padding(
@@ -364,7 +411,7 @@ class _NewHotTakePollState extends State<NewHotTakePoll> {
                   ),
                   onTap: () {
                     Navigator.pop(context);
-                    _pickImage();
+                    _pickMultiImages(index);
                   },
                 ),
               ),
@@ -381,7 +428,7 @@ class _NewHotTakePollState extends State<NewHotTakePoll> {
                   ),
                   onTap: () {
                     Navigator.pop(context);
-                    _removeImage();
+                    _removeImage(index);
                   },
                 ),
               ),
@@ -393,18 +440,22 @@ class _NewHotTakePollState extends State<NewHotTakePoll> {
     );
   }
 
-  void _removeImage() {
+  void _removeImage(int index) {
     setState(() {
-      _image = null;
+      _images[index] = null;
+      imageErrorText = '';
     });
   }
 
   bool _validateStep1() {
     setState(() {
       questionErrorText = '';
+      imageErrorText = '';
+      label1ErrorText = '';
+      label2ErrorText = '';
     });
 
-    bool isValid = true;
+    bool hasError = false;
 
     if (questionController.text.trim().isEmpty) {
       setState(() {
@@ -412,10 +463,87 @@ class _NewHotTakePollState extends State<NewHotTakePoll> {
           context,
         )!.pleaseenteraquestionortopic;
       });
-      isValid = false;
+      hasError = true;
     }
 
-    return isValid;
+    final bool hasLabel1 = label1Controller.text.trim().isNotEmpty;
+    final bool hasLabel2 = label2Controller.text.trim().isNotEmpty;
+    final bool hasImage1 = _images[0] != null;
+    final bool hasImage2 = _images[1] != null;
+
+    if (!hasLabel1 && !hasLabel2 && !hasImage1 && !hasImage2) {
+      setState(() {
+        imageErrorText = AppLocalizations.of(context)!.pleaseenterlabelorselectimage;
+      });
+      hasError = true;
+    } else if (hasLabel1 && hasLabel2 && hasImage1 && hasImage2) {
+      // 2 image and label -> valid
+    } else if (hasLabel1 && hasLabel2 && !hasImage1 && !hasImage2) {
+      // 2 label -> valid
+    } else if (!hasLabel1 && !hasLabel2 && hasImage1 && hasImage2) {
+      // 2 image -> valid
+    } else if (hasLabel1 && !hasImage1 && !hasLabel2 && hasImage2) {
+      // 1 label 1 image -> not allow
+      setState(() {
+        imageErrorText =
+            AppLocalizations.of(context)!.mismatchedoptionsoneoptionwithtextonlyandonewithimageonlyisnotallowed;
+      });
+      hasError = true;
+    } else if (!hasLabel1 && hasImage1 && hasLabel2 && !hasImage2) {
+      // 1 label 1 image -> not allow
+      setState(() {
+        imageErrorText =
+            AppLocalizations.of(context)!.mismatchedoptionsoneoptionwithtextonlyandonewithimageonlyisnotallowed;
+      });
+      hasError = true;
+    } else if (hasLabel1 && hasLabel2 && (hasImage1 != hasImage2)) {
+      // 2 label 1 image
+      setState(() {
+        imageErrorText = AppLocalizations.of(context)!.pleaseselectimage;
+      });
+      hasError = true;
+    } else if (hasImage1 && hasImage2 && (hasLabel1 != hasLabel2)) {
+      // 2 image 1 label
+      setState(() {
+        if (!hasLabel1) {
+          label1ErrorText = AppLocalizations.of(context)!.pleaseenterlabel;
+        }
+        if (!hasLabel2) {
+          label2ErrorText = AppLocalizations.of(context)!.pleaseenterlabel;
+        }
+      });
+      hasError = true;
+    } else if (!hasImage1 && !hasImage2 && (hasLabel1 != hasLabel2)) {
+      // 1 label blank (no images at all)
+      setState(() {
+        if (!hasLabel1) {
+          label1ErrorText = AppLocalizations.of(context)!.pleaseenterlabel;
+        }
+        if (!hasLabel2) {
+          label2ErrorText = AppLocalizations.of(context)!.pleaseenterlabel;
+        }
+      });
+      hasError = true;
+    } else if (!hasLabel1 && !hasLabel2 && (hasImage1 != hasImage2)) {
+      // 1 image blank (no labels at all)
+      setState(() {
+        imageErrorText = AppLocalizations.of(context)!.pleaseselectimage;
+      });
+      hasError = true;
+    } else {
+      // One option has both image + label, and the other is empty
+      setState(() {
+        if (!hasLabel1 && !hasImage1) {
+          label1ErrorText = AppLocalizations.of(context)!.pleaseenterlabel;
+        }
+        if (!hasLabel2 && !hasImage2) {
+          label2ErrorText = AppLocalizations.of(context)!.pleaseenterlabel;
+        }
+      });
+      hasError = true;
+    }
+
+    return !hasError;
   }
 
   void _onNextStep() {
@@ -429,9 +557,12 @@ class _NewHotTakePollState extends State<NewHotTakePoll> {
     }
   }
 
-  Future<void> _createHotTakePoll() async {
+  Future<void> _createBattlePoll() async {
     setState(() {
       questionErrorText = '';
+      imageErrorText = '';
+      label1ErrorText = '';
+      label2ErrorText = '';
       categoryErrorText = '';
     });
 
@@ -461,7 +592,7 @@ class _NewHotTakePollState extends State<NewHotTakePoll> {
       formData.fields.addAll([
         MapEntry('question', questionController.text.trim()),
         MapEntry('description', descriptionController.text.trim()),
-        const MapEntry('poll_type', 'hot_take'),
+        const MapEntry('poll_type', 'battle'),
         const MapEntry('voting_type', 'single_choice'),
         const MapEntry('max_options', '1'),
       ]);
@@ -478,24 +609,37 @@ class _NewHotTakePollState extends State<NewHotTakePoll> {
         formData.fields.add(MapEntry('parent_post_id', originalPostId));
       }
 
-      // Add static poll_options: Agree, Disagree
-      formData.fields.add(const MapEntry('poll_options', 'Agree'));
-      formData.fields.add(const MapEntry('poll_options', 'Disagree'));
+      // Add labels as poll_options
+      formData.fields.add(
+        MapEntry('poll_options', label1Controller.text.trim()),
+      );
+      formData.fields.add(
+        MapEntry('poll_options', label2Controller.text.trim()),
+      );
 
-      // Add image if selected
-      if (_image != null) {
-        final String ext = path.extension(_image!.path).toLowerCase();
-        final String subType = ext.startsWith('.') ? ext.substring(1) : 'jpeg';
-        final multipartFile = await MultipartFile.fromFile(
-          _image!.path,
-          filename: path.basename(_image!.path),
-          contentType: MediaType(
-            'image',
-            subType == 'jpg' ? 'jpeg' : (subType.isEmpty ? 'jpeg' : subType),
-          ),
-        );
-        formData.files.add(MapEntry('images', multipartFile));
-        formData.fields.add(MapEntry('image_indices', jsonEncode([0])));
+      // Add images and their indices if selected
+      final List<int> indices = [];
+      for (int i = 0; i < _images.length; i++) {
+        final imageFile = _images[i];
+        if (imageFile != null) {
+          final String ext = path.extension(imageFile.path).toLowerCase();
+          final String subType = ext.startsWith('.')
+              ? ext.substring(1)
+              : 'jpeg';
+          final multipartFile = await MultipartFile.fromFile(
+            imageFile.path,
+            filename: path.basename(imageFile.path),
+            contentType: MediaType(
+              'image',
+              subType == 'jpg' ? 'jpeg' : (subType.isEmpty ? 'jpeg' : subType),
+            ),
+          );
+          formData.files.add(MapEntry('images', multipartFile));
+          indices.add(i);
+        }
+      }
+      if (indices.isNotEmpty) {
+        formData.fields.add(MapEntry('image_indices', jsonEncode(indices)));
       }
 
       final response = await _dio.post(
@@ -506,14 +650,81 @@ class _NewHotTakePollState extends State<NewHotTakePoll> {
 
       if (response.statusCode == 200 || response.statusCode == 201) {
         if (!mounted) return;
-        showToast(message: 'New hot take created!');
+        showToast(message: 'New battle poll created!');
+
+        final createdQuestion = questionController.text.trim();
+        final label1 = label1Controller.text.trim();
+        final label2 = label2Controller.text.trim();
+        final createdOptions = <String>[label1, label2];
+        final createdImages = <File>[];
+        for (final img in _images) {
+          if (img != null) {
+            createdImages.add(img);
+          }
+        }
+
+        String? postId;
+        try {
+          final data = response.data;
+          debugPrint('createBattlePoll response data: $data');
+          if (data is Map) {
+            final inner = data['data'] is Map
+                ? data['data']
+                : (data['post'] is Map
+                    ? data['post']
+                    : (data['result'] is Map ? data['result'] : data));
+            if (inner is Map) {
+              postId = (inner['id'] ??
+                      inner['uuid'] ??
+                      inner['post_id'] ??
+                      inner['public_id'] ??
+                      data['id'] ??
+                      data['uuid'] ??
+                      data['post_id'])
+                  ?.toString();
+            } else if (data['data'] != null && data['data'] is! List) {
+              postId = data['data'].toString();
+            }
+          }
+        } catch (e) {
+          debugPrint('Error extracting postId: $e');
+        }
+
+        final currentUsername =
+            Provider.of<UserProvider>(context, listen: false).username ?? '';
+
+        questionController.clear();
+        descriptionController.clear();
+        label1Controller.clear();
+        label2Controller.clear();
+        setState(() {
+          _images[0] = null;
+          _images[1] = null;
+          _selectedCategory = null;
+          categoryErrorText = '';
+          _currentStep = 0;
+        });
+
         Provider.of<UserProvider>(context, listen: false).clearUserPostsCache();
-        Navigator.of(context).pop(response.data);
+
+        navigationPushReplacement(
+          context,
+          SharePollScreen(
+            question: createdQuestion,
+            options: createdOptions.any((opt) => opt.isNotEmpty)
+                ? createdOptions
+                : null,
+            images: createdImages.isNotEmpty ? createdImages : null,
+            postId: postId,
+            username: currentUsername,
+            pollType: 'battle',
+          ),
+        );
       }
     } on DioException catch (e) {
       if (!mounted) return;
       final errorMsg =
-          e.response?.data?['message'] ?? 'Failed to create hot take';
+          e.response?.data?['message'] ?? 'Failed to create battle poll';
       showToast(message: errorMsg);
     } catch (e) {
       if (!mounted) return;
@@ -541,7 +752,7 @@ class _NewHotTakePollState extends State<NewHotTakePoll> {
       child: Scaffold(
         backgroundColor: Theme.of(context).colorScheme.background,
         appBar: CommonAppBar(
-          title: AppLocalizations.of(context)!.shareahottake,
+          title: AppLocalizations.of(context)!.startabattle,
           onBack: () {
             if (_currentStep > 0) {
               setState(() => _currentStep = 0);
@@ -581,7 +792,7 @@ class _NewHotTakePollState extends State<NewHotTakePoll> {
                   Text(
                     AppLocalizations.of(
                       context,
-                    )!.postboldopinionssparkdebatesandhearbothsides,
+                    )!.putcompetitorsheadtoheadandseewhichsidewins,
                     style: AppTextStyles.subText.copyWith(
                       fontSize: 14,
                       color: txt.body,
@@ -593,7 +804,7 @@ class _NewHotTakePollState extends State<NewHotTakePoll> {
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
                       Text(
-                        AppLocalizations.of(context)!.yourhottake,
+                        AppLocalizations.of(context)!.startbattel,
                         style: AppTextStyles.bodyText.copyWith(
                           color: txt.title,
                           fontSize: 14,
@@ -633,19 +844,18 @@ class _NewHotTakePollState extends State<NewHotTakePoll> {
                       ),
                     ),
                   SizedBox(height: 20.h),
+                  _buildCompetitorsSection(context),
+                  SizedBox(height: 12.h),
                   Text(
-                    '${AppLocalizations.of(context)!.addimage} (${AppLocalizations.of(context)!.optional})',
+                    AppLocalizations.of(
+                      context,
+                    )!.addtwosimilarimagesegoutfitsplacesfood,
                     style: AppTextStyles.bodyText.copyWith(
-                      color: txt.title,
-                      fontSize: 14,
-                      fontWeight: FontWeight.w500,
+                      color: txt.muted,
+                      fontSize: 10.5.sp,
+                      fontWeight: FontWeight.w400,
                     ),
                   ),
-                  SizedBox(height: 7.h),
-                  _buildImageSelector(context),
-                  SizedBox(height: 20.h),
-                  _buildReactionsSection(),
-                  SizedBox(height: 20.h),
                 ],
 
                 // Step 2: Poll Details
@@ -669,7 +879,7 @@ class _NewHotTakePollState extends State<NewHotTakePoll> {
             child: ElevatedButton(
               onPressed: isLoading
                   ? null
-                  : (_currentStep == 0 ? _onNextStep : _createHotTakePoll),
+                  : (_currentStep == 0 ? _onNextStep : _createBattlePoll),
               style: ElevatedButton.styleFrom(
                 backgroundColor: Theme.of(context).colorScheme.primary,
                 disabledBackgroundColor: const Color(0x269B3046),
@@ -712,7 +922,17 @@ class _NewHotTakePollState extends State<NewHotTakePoll> {
     final bool isStep1Active = _currentStep == 0;
     final bool isStep2Active = _currentStep == 1;
 
-    final bool isStep1Complete = questionController.text.trim().isNotEmpty;
+    final bool hasLabel1 = label1Controller.text.trim().isNotEmpty;
+    final bool hasLabel2 = label2Controller.text.trim().isNotEmpty;
+    final bool hasImage1 = _images[0] != null;
+    final bool hasImage2 = _images[1] != null;
+    final bool hasValidCompetitors =
+        (hasLabel1 && hasLabel2 && hasImage1 && hasImage2) ||
+        (hasLabel1 && hasLabel2 && !hasImage1 && !hasImage2) ||
+        (!hasLabel1 && !hasLabel2 && hasImage1 && hasImage2);
+
+    final bool isStep1Complete =
+        questionController.text.trim().isNotEmpty && hasValidCompetitors;
     final bool isStep2Complete =
         _selectedCategory != null && _selectedCategory!.trim().isNotEmpty;
 
@@ -758,7 +978,7 @@ class _NewHotTakePollState extends State<NewHotTakePoll> {
               ),
               SizedBox(width: 8.w),
               Text(
-                 AppLocalizations.of(context)!.pollcontent,
+                AppLocalizations.of(context)!.pollcontent,
                 style: AppTextStyles.bodyText.copyWith(
                   fontSize: 14.2,
                   fontWeight: FontWeight.w600,
@@ -818,7 +1038,7 @@ class _NewHotTakePollState extends State<NewHotTakePoll> {
               ),
               SizedBox(width: 8.w),
               Text(
-               AppLocalizations.of(context)!.polldetails,
+                AppLocalizations.of(context)!.polldetails,
                 style: AppTextStyles.bodyText.copyWith(
                   fontSize: 14.2,
                   fontWeight: isStep2Active ? FontWeight.w600 : FontWeight.w400,
@@ -861,101 +1081,6 @@ class _NewHotTakePollState extends State<NewHotTakePoll> {
     );
   }
 
-  Widget _buildReactionsSection() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          AppLocalizations.of(context)!.reactions,
-          style: AppTextStyles.bodyText.copyWith(
-            color: AppTextColors.of(context).title,
-            fontSize: 14,
-            fontWeight: FontWeight.w500,
-          ),
-        ),
-        SizedBox(height: 10.h),
-        Row(
-          children: [
-            Expanded(
-              child: Container(
-                height: 50,
-                decoration: BoxDecoration(
-                  color: Theme.of(context).brightness == Brightness.dark
-                      ? const Color(0xFF101F1B)
-                      : const Color(0xFFE2FDF1),
-                  border: Border.all(
-                    color: Theme.of(context).brightness == Brightness.dark
-                        ? const Color(0xFF19322A)
-                        : const Color(0xFFD1FAE5),
-                    width: 1.5,
-                  ),
-                  borderRadius: BorderRadius.circular(AppRadius.button),
-                ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Image.asset(
-                      Assets.images.icAgree.path,
-                      height: 23,
-                      width: 23,
-                    ),
-                    SizedBox(width: 10.w),
-                    const Text(
-                      'Agree',
-                      style: TextStyle(
-                        color: Color(0xFF16A34A),
-                        fontWeight: FontWeight.w400,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            SizedBox(width: 16.w),
-            Expanded(
-              child: Container(
-                height: 50,
-                decoration: BoxDecoration(
-                  color: Theme.of(context).brightness == Brightness.dark
-                      ? const Color(0xFF201315)
-                      : const Color(0xFFFDE5E5),
-                  border: Border.all(
-                    color: Theme.of(context).brightness == Brightness.dark
-                        ? const Color(0xFFCB5B5B).withOpacity(0.5)
-                        : const Color(0xFFFC9393).withOpacity(0.4),
-                    width: 1,
-                  ),
-                  borderRadius: BorderRadius.circular(AppRadius.button),
-                ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Image.asset(
-                      Assets.images.icDisagree.path,
-                      height: 23,
-                      width: 23,
-                      key: const ValueKey('disagree_icon'),
-                    ),
-                    SizedBox(width: 10.w),
-                    Text(
-                      'Disagree',
-                      style: TextStyle(
-                        color: Theme.of(context).brightness == Brightness.dark
-                            ? const Color(0xFFE53E3E)
-                            : const Color(0xFFC81E1E),
-                        fontSize: 14,
-                        fontWeight: FontWeight.w400,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ],
-        ),
-      ],
-    );
-  }
 
   Widget _buildCategoryField() {
     final txt = AppTextColors.of(context);
@@ -967,7 +1092,7 @@ class _NewHotTakePollState extends State<NewHotTakePoll> {
 
     return Container(
       width: double.infinity,
-       padding: const EdgeInsets.fromLTRB(10, 15, 10, 15),
+      padding: const EdgeInsets.fromLTRB(10, 15, 10, 15),
       decoration: BoxDecoration(
         color: Theme.of(context).colorScheme.background,
         borderRadius: BorderRadius.circular(AppRadius.card),
@@ -1093,77 +1218,164 @@ class _NewHotTakePollState extends State<NewHotTakePoll> {
     );
   }
 
-  Widget _buildImageSelector(BuildContext context) {
-    final bool hasImage = _image != null;
-    return GestureDetector(
-      onTap: () {
-        if (hasImage) {
-          _onTapEditImage();
-        } else {
-          _pickImage();
-        }
-      },
-      child: SizedBox(
-        width: double.infinity,
-        height: 150.h,
-        child: hasImage
-            ? Padding(
-                padding: const EdgeInsets.all(5),
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(AppRadius.button),
-                  child: Stack(
-                    children: [
-                      Positioned.fill(
-                        child: Image.file(_image!, fit: BoxFit.cover),
-                      ),
-                      Positioned(
-                        top: 5.h,
-                        right: 5.w,
-                        child: GestureDetector(
-                          onTap: _onTapEditImage,
-                          child: Container(
-                            width: 22.w,
-                            height: 22.h,
-                            decoration: const BoxDecoration(
-                              color: AppColors.primaryColor,
-                              shape: BoxShape.circle,
-                            ),
-                            child: Icon(
-                              Icons.edit,
-                              color: Colors.white,
-                              size: 12.sp,
+  Widget _buildCompetitorsSection(BuildContext context) {
+    final txt = AppTextColors.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          AppLocalizations.of(context)!.competitors,
+          style: AppTextStyles.bodyText.copyWith(
+            color: txt.title,
+            fontSize: 14,
+            fontWeight: FontWeight.w500,
+          ),
+        ),
+        SizedBox(height: 12.h),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: _buildCompetitorCard(
+                context,
+                0,
+                label1Controller,
+                label1ErrorText,
+              ),
+            ),
+            SizedBox(width: 12.w),
+            Expanded(
+              child: _buildCompetitorCard(
+                context,
+                1,
+                label2Controller,
+                label2ErrorText,
+              ),
+            ),
+          ],
+        ),
+        if (imageErrorText.isNotEmpty)
+          Padding(
+            padding: EdgeInsets.only(top: 10.h),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: Text(
+                    imageErrorText,
+                    style: CustomTextStyles.msgErrorText(context),
+                  ),
+                ),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildCompetitorCard(
+    BuildContext context,
+    int index,
+    TextEditingController controller,
+    String errorText,
+  ) {
+    final bool hasImage = _images[index] != null;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        GestureDetector(
+          onTap: () {
+            if (hasImage) {
+              _onTapEditImage(index);
+            } else {
+              _pickMultiImages(index);
+            }
+          },
+          child: AspectRatio(
+            aspectRatio: 1.3,
+            child: hasImage
+                ? Padding(
+                    padding: const EdgeInsets.all(5),
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(AppRadius.button),
+                      child: Stack(
+                        children: [
+                          Positioned.fill(
+                            child: Image.file(
+                              _images[index]!,
+                              fit: BoxFit.cover,
                             ),
                           ),
-                        ),
+                          Positioned(
+                            top: 5.h,
+                            right: 5.w,
+                            child: GestureDetector(
+                              onTap: () => _onTapEditImage(index),
+                              child: Container(
+                                width: 22.w,
+                                height: 22.h,
+                                decoration: const BoxDecoration(
+                                  color: AppColors.primaryColor,
+                                  shape: BoxShape.circle,
+                                ),
+                                child: Icon(
+                                  Icons.edit,
+                                  color: Colors.white,
+                                  size: 12.sp,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
-                    ],
-                  ),
-                ),
-              )
-            : CustomPaint(
-                painter: DottedBorderPainter(
-                  color: Theme.of(
-                    context,
-                  ).colorScheme.onPrimary.withOpacity(0.5),
-                  strokeWidth: 1.5,
-                  gap: 5,
-                ),
-                child: Center(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Assets.images.addImage.image(
-                        height: 27.sp,
-                        width: 27.sp,
+                    ),
+                  )
+                : CustomPaint(
+                    painter: DottedBorderPainter(
+                      color: Theme.of(
+                        context,
+                      ).colorScheme.onPrimary.withOpacity(0.5),
+                      strokeWidth: 1.5,
+                      gap: 5,
+                    ),
+                    child: Center(
+                      child: Assets.images.addImage.image(
+                        height: 25.sp,
+                        width: 25.sp,
                         color: Theme.of(
                           context,
-                        ).colorScheme.onSurface.withOpacity(0.2),
+                        ).colorScheme.onBackground.withOpacity(0.2),
                       ),
-                    ],
+                    ),
                   ),
-                ),
-              ),
-      ),
+          ),
+        ),
+        SizedBox(height: 12.h),
+        SecondryTextfield(
+          controller: controller,
+          hintText: AppLocalizations.of(context)!.addlabel,
+          focusedBorderColor: Theme.of(context).colorScheme.onPrimary,
+          onChanged: (value) {
+            if (errorText.isNotEmpty && value.trim().isNotEmpty) {
+              setState(() {
+                if (index == 0) {
+                  label1ErrorText = '';
+                } else {
+                  label2ErrorText = '';
+                }
+              });
+            }
+          },
+        ),
+        if (errorText.isNotEmpty)
+          Padding(
+            padding: EdgeInsets.only(top: 5.h),
+            child: Text(
+              errorText,
+              style: CustomTextStyles.msgErrorText(context),
+            ),
+          ),
+      ],
     );
   }
 }

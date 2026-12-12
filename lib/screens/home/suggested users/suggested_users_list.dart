@@ -394,33 +394,75 @@ class _SuggestedUsersListState extends State<SuggestedUsersList>
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     // ── Avatar ──
-                    GestureDetector(
-                      onTap: () => navigationPush(
-                        context,
-                        PublicProfileScreen(
-                          userId: user.id.toString(),
-                          username: user.username,
-                        ),
-                      ),
-                      child: (user.avatar.isNotEmpty &&
-                              user.avatar != 'null' &&
-                              user.avatar != Assets.images.icAvatar.path)
-                          ? CircleAvatar(
-                              radius: avatarRadius,
-                              backgroundImage: user.avatarImageProvider,
-                              backgroundColor: Theme.of(
-                                context,
-                              ).colorScheme.onPrimary.withOpacity(0.08),
-                            )
-                          : CircleAvatar(
-                              radius: avatarRadius,
-                              backgroundImage: AssetImage(
-                                Assets.images.icAvatar.path,
-                              ),
-                              backgroundColor: Theme.of(
-                                context,
-                              ).colorScheme.onPrimary.withOpacity(0.1),
+                    Builder(
+                      builder: (context) {
+                        final isPolzetAi =
+                            user.name.trim().toLowerCase() == 'polzet_ai' ||
+                            user.username.trim().toLowerCase() == 'polzet_ai';
+
+                        return GestureDetector(
+                          onTap: () => navigationPush(
+                            context,
+                            PublicProfileScreen(
+                              userId: user.id.toString(),
+                              username: user.username,
                             ),
+                          ),
+                          child: isPolzetAi
+                              ? SizedBox(
+                                  width: avatarRadius * 2,
+                                  height: avatarRadius * 2,
+                                  child: Stack(
+                                    alignment: Alignment.center,
+                                    children: [
+                                      ClipOval(
+                                        child: Center(
+                                          child: Padding(
+                                            padding: EdgeInsets.only(
+                                              top: 18.r,
+                                              bottom: 4.r,
+                                              left: 12.r,
+                                              right: 9.r,
+                                            ),
+                                            child: Image.asset(
+                                              Assets.images.icSplash.path,
+                                              height: 48.r,
+                                              width: 48.r,
+                                              fit: BoxFit.contain,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                      Positioned.fill(
+                                        child: Image.asset(
+                                          Assets.images.aiFrame.path,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                )
+                              : (user.avatar.isNotEmpty &&
+                                      user.avatar != 'null' &&
+                                      user.avatar !=
+                                          Assets.images.icAvatar.path)
+                                  ? CircleAvatar(
+                                      radius: avatarRadius,
+                                      backgroundImage: user.avatarImageProvider,
+                                      backgroundColor: Theme.of(
+                                        context,
+                                      ).colorScheme.onPrimary.withOpacity(0.08),
+                                    )
+                                  : CircleAvatar(
+                                      radius: avatarRadius,
+                                      backgroundImage: AssetImage(
+                                        Assets.images.icAvatar.path,
+                                      ),
+                                      backgroundColor: Theme.of(
+                                        context,
+                                      ).colorScheme.onPrimary.withOpacity(0.1),
+                                    ),
+                        );
+                      },
                     ),
 
                     SizedBox(height: 6.h),

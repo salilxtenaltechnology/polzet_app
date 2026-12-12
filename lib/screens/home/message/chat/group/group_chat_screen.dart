@@ -21,19 +21,18 @@ import '../../../../../languages/l10n/generated/app_localizations.dart';
 import '../../../../../mixin/utility_mixins.dart';
 import '../../../../../models/message/message_model.dart';
 import '../../../../../models/posts/single_post_model.dart';
+import '../../../../../provider/chat/group_chat_provider.dart';
 import '../../../home feed/rank/result/image/image_result_screen.dart';
-import '../../../home feed/rank/result/things/things_result_screen.dart';
 import '../../../search/posts/rank/single_post_image_ranking.dart';
-import '../../../search/posts/rank/single_post_things_ranking.dart';
 import '../../../profile/profile_screen.dart';
 import '../../../profile/public/public_profile_screen.dart';
 import '../../../search/posts/single_post_details.dart';
-import '../../../../../provider/group_chat_provider.dart';
 import '../../../../../provider/user_provider.dart';
 import '../../../../../widgets/base64/image_convert.dart';
 import '../../../../../widgets/show_toast.dart';
 import 'info/group_info_screen.dart';
 import '../../../../../widgets/card/shared_group_card.dart';
+import '../../../../../widgets/card/shared_post_video_preview.dart';
 import '../../../../../widgets/dialog/custom_diolog.dart';
 import '../../message_list.dart';
 
@@ -603,8 +602,9 @@ class GroupChatScreenState extends State<GroupChatScreen>
         final segments = uri.pathSegments.where((s) => s.isNotEmpty).toList();
         if (segments.isEmpty) return null;
 
-        // Skip post routes: /post/{username}/{postId} or /post/{postId}
-        if (segments[0].toLowerCase() == 'post') {
+        // Skip post routes: /post/{username}/{postId}, /flicks/{username}/{postId}, etc.
+        final firstSegment = segments[0].toLowerCase();
+        if (firstSegment == 'post' || firstSegment == 'flicks') {
           return null;
         }
 
@@ -628,6 +628,7 @@ class GroupChatScreenState extends State<GroupChatScreen>
           final first = segments[0].toLowerCase();
           const reservedRoutes = {
             'post',
+            'flicks',
             'profile',
             'g',
             'group',
@@ -658,11 +659,24 @@ class GroupChatScreenState extends State<GroupChatScreen>
 
   Map<String, String>? _extractPostInfoFromUri(Uri uri) {
     try {
-      // 1. Custom scheme: polzet://post/{username}/{postId}
-      if (uri.scheme == 'polzet' && uri.host == 'post') {
+      // 1. Custom scheme: polzet://post/{username}/{postId} or polzet://flicks/{username}/{postId}
+      if (uri.scheme == 'polzet' &&
+          (uri.host == 'post' || uri.host == 'flicks')) {
+        final isFlicks = uri.host == 'flicks';
         final segments = uri.pathSegments.where((s) => s.isNotEmpty).toList();
         if (segments.length >= 2) {
-          return {'username': segments[0], 'postId': segments[1]};
+          return {
+            'username': segments[0],
+            'postId': segments[1],
+            if (isFlicks) 'isFlicks': 'true',
+          };
+        }
+        if (isFlicks && segments.length == 1) {
+          return {
+            'username': 'user',
+            'postId': segments[0],
+            'isFlicks': 'true',
+          };
         }
       }
 
@@ -675,13 +689,25 @@ class GroupChatScreenState extends State<GroupChatScreen>
 
       if (isPolzetHost) {
         final segments = uri.pathSegments.where((s) => s.isNotEmpty).toList();
-        // Format: /post/{username}/{postId}
-        if (segments.length >= 3 && segments[0].toLowerCase() == 'post') {
-          return {'username': segments[1], 'postId': segments[2]};
+        final firstSegment =
+            segments.isNotEmpty ? segments[0].toLowerCase() : '';
+        final isFlicks = firstSegment == 'flicks';
+        final isPostOrFlicksRoute = firstSegment == 'post' || isFlicks;
+        // Format: /post/{username}/{postId} or /flicks/{username}/{postId}
+        if (segments.length >= 3 && isPostOrFlicksRoute) {
+          return {
+            'username': segments[1],
+            'postId': segments[2],
+            if (isFlicks) 'isFlicks': 'true',
+          };
         }
-        // Format: /post/{postId}
-        if (segments.length == 2 && segments[0].toLowerCase() == 'post') {
-          return {'username': 'user', 'postId': segments[1]};
+        // Format: /post/{postId} or /flicks/{postId}
+        if (segments.length == 2 && isPostOrFlicksRoute) {
+          return {
+            'username': 'user',
+            'postId': segments[1],
+            if (isFlicks) 'isFlicks': 'true',
+          };
         }
       }
     } catch (e) {
@@ -728,19 +754,27 @@ class GroupChatScreenState extends State<GroupChatScreen>
         return;
       }
 
-      // 2. Check if it is a current app post link
+      // 2. Check if it is a current app post or flicks link
       final postInfo = _extractPostInfoFromUri(uri);
       if (postInfo != null) {
         if (context.mounted) {
-          Navigator.push(
-            context,
-            MaterialPageRoute(
-              builder: (_) => SinglePostDetails(
-                username: postInfo['username']!,
-                postId: postInfo['postId']!,
+          if (postInfo['isFlicks'] == 'true') {
+            openFullscreenFlicksByPostInfo(
+              context,
+              username: postInfo['username']!,
+              postId: postInfo['postId']!,
+            );
+          } else {
+            Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (_) => SinglePostDetails(
+                  username: postInfo['username']!,
+                  postId: postInfo['postId']!,
+                ),
               ),
-            ),
-          );
+            );
+          }
         }
         return;
       }
@@ -1086,6 +1120,8 @@ class GroupChatScreenState extends State<GroupChatScreen>
     }
 
     // Removed base64 decode logic for avatar
+    final sharedVideo = parseSharedPostVideo(post);
+    final bool hasVideo = sharedVideo != null && sharedVideo.hasVideoContent;
 
     return GestureDetector(
       onTap: () {
@@ -1106,7 +1142,19 @@ class GroupChatScreenState extends State<GroupChatScreen>
         final isImagePoll =
             (!isPolzetAi || !isThingsPoll) && imageUrls.isNotEmpty;
 
-        if (!isImagePoll && !isThingsPoll) return;
+        if (!isImagePoll && !isThingsPoll) {
+          if (hasVideo && sharedVideo.hasPlayableVideo) {
+            openFullscreenVideoFromSharedPost(
+              context,
+              post: post,
+              video: sharedVideo,
+              onPostStateUpdated: () {
+                if (mounted) setState(() {});
+              },
+            );
+          }
+          return;
+        }
 
         if (isPolledByCurrentUser) {
           if (isImagePoll) {
@@ -1119,40 +1167,39 @@ class GroupChatScreenState extends State<GroupChatScreen>
               ),
             );
           } else if (isThingsPoll) {
-            Navigator.of(context).push(
-              MaterialPageRoute(
-                builder: (_) => ThingsResultScreen(
-                  username: username,
-                  postId: post['id'].toString(),
-                ),
-              ),
+            openSharedPostThingsPoll(
+              context,
+              post: post,
+              username: username,
+              isPolledByCurrentUser: true,
             );
           }
         } else {
           try {
-            final userMap = post['user'] as Map<String, dynamic>? ?? {};
-            final mappedJson = {
-              'id': post['id'],
-              'first_name': userMap['first_name'],
-              'last_name': userMap['last_name'],
-              'user': userMap['username'],
-              'profile_image': userMap['profile_image'],
-              'description': post['description'],
-              'created_at': post['created_at'],
-              'polls': post['polls'],
-              'images': post['images'],
-              'is_liked': post['is_liked_by_current_user'],
-              'is_polled_by_current_user': post['is_polled_by_current_user'],
-              'location_name': post['location_name'],
-              'comments_count': post['comments_count'],
-              'likes_count': post['likes_count'],
-              'following_status': post['following_status'],
-              'shares_count': post['shares_count'],
-            };
+            if (isImagePoll) {
+              final userMap = post['user'] as Map<String, dynamic>? ?? {};
+              final mappedJson = {
+                'id': post['id'],
+                'first_name': userMap['first_name'],
+                'last_name': userMap['last_name'],
+                'user': userMap['username'],
+                'profile_image': userMap['profile_image'],
+                'description': post['description'],
+                'created_at': post['created_at'],
+                'polls': post['polls'],
+                'images': post['images'],
+                'video': post['video'],
+                'is_liked': post['is_liked_by_current_user'],
+                'is_polled_by_current_user': post['is_polled_by_current_user'],
+                'location_name': post['location_name'],
+                'comments_count': post['comments_count'],
+                'likes_count': post['likes_count'],
+                'following_status': post['following_status'],
+                'shares_count': post['shares_count'],
+              };
 
-            final singlePost = SinglePostModel.fromJson(mappedJson);
-            if (singlePost.polls.isNotEmpty) {
-              if (isImagePoll) {
+              final singlePost = SinglePostModel.fromJson(mappedJson);
+              if (singlePost.polls.isNotEmpty) {
                 Navigator.of(context).push(
                   MaterialPageRoute(
                     builder: (_) => SinglePostImageRanking(
@@ -1161,16 +1208,14 @@ class GroupChatScreenState extends State<GroupChatScreen>
                     ),
                   ),
                 );
-              } else if (isThingsPoll) {
-                Navigator.of(context).push(
-                  MaterialPageRoute(
-                    builder: (_) => SinglePostThingsRanking(
-                      post: singlePost,
-                      poll: singlePost.polls.first,
-                    ),
-                  ),
-                );
               }
+            } else if (isThingsPoll) {
+              openSharedPostThingsPoll(
+                context,
+                post: post,
+                username: username,
+                isPolledByCurrentUser: false,
+              );
             }
           } catch (e) {
             debugPrint('Error parsing shared post for navigation: $e');
@@ -1367,7 +1412,40 @@ class GroupChatScreenState extends State<GroupChatScreen>
               ),
             ],
 
-            if (isPolzetAi && imageUrls.isNotEmpty && pollTextOptions.isNotEmpty) ...[
+            if (hasVideo) ...[
+              SizedBox(height: 10.h),
+              Padding(
+                padding: EdgeInsets.fromLTRB(10.w, 0, 10.w, 10.h),
+                child: SharedPostVideoPreview(
+                  video: sharedVideo,
+                  onTap: sharedVideo.hasPlayableVideo
+                      ? () => openFullscreenVideoFromSharedPost(
+                          context,
+                          post: post,
+                          video: sharedVideo,
+                          onPostStateUpdated: () {
+                            if (mounted) setState(() {});
+                          },
+                        )
+                      : null,
+                ),
+              ),
+              if (pollTextOptions.isNotEmpty)
+                GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () => openSharedPostThingsPoll(
+                    context,
+                    post: post,
+                    username: username,
+                    isPolledByCurrentUser: isPolledByCurrentUser,
+                  ),
+                  child: _buildTextPoll(
+                    context,
+                    pollTextOptions,
+                    isSentByMe: message.isSentByMe,
+                  ),
+                ),
+            ] else if (isPolzetAi && imageUrls.isNotEmpty && pollTextOptions.isNotEmpty) ...[
               SizedBox(height: 10.h),
               _buildStackedImages(imageUrls),
               _buildTextPoll(

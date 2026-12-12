@@ -1,5 +1,6 @@
 // ignore_for_file: deprecated_member_use
 
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import '../../../api/api_config.dart';
 import 'package:flutter/services.dart';
@@ -17,6 +18,7 @@ import '../../../api/api_service.dart';
 import '../../../widgets/base64/image_convert.dart';
 import '../../loader.dart';
 import '../../../gen/assets.gen.dart';
+import '../../../api/services/link/deeplink_generator_service.dart';
 
 class ShareBottomSheet extends StatefulWidget {
   final String shareLink;
@@ -25,6 +27,7 @@ class ShareBottomSheet extends StatefulWidget {
   final String profileId;
   final String groupId;
   final Function(int newCount)? onShareSuccess;
+  final bool showShareOptions;
 
   const ShareBottomSheet({
     super.key,
@@ -34,6 +37,7 @@ class ShareBottomSheet extends StatefulWidget {
     this.profileId = '',
     this.groupId = '',
     this.onShareSuccess,
+    this.showShareOptions = true,
   });
 
   @override
@@ -244,14 +248,156 @@ class _ShareBottomSheetState extends State<ShareBottomSheet> {
     if (mounted) Navigator.pop(context);
   }
 
+  Future<void> _shareToTelegram() async {
+    final text = Uri.encodeComponent(widget.shareLink);
+
+    // Try deep link first (opens Telegram directly)
+    final telegramUri = Uri.parse('tg://msg_url?url=$text');
+    final telegramFallbackDeepLink = Uri.parse('tg://msg?text=$text');
+    // Fallback universal link
+    final fallbackUri = Uri.parse('https://t.me/share/url?url=$text');
+
+    try {
+      bool launched = await launchUrl(
+        telegramUri,
+        mode: LaunchMode.externalNonBrowserApplication,
+      );
+
+      if (!launched) {
+        launched = await launchUrl(
+          telegramFallbackDeepLink,
+          mode: LaunchMode.externalNonBrowserApplication,
+        );
+      }
+
+      if (!launched) {
+        await launchUrl(fallbackUri, mode: LaunchMode.externalApplication);
+      }
+    } catch (e) {
+      // Deep link failed, try universal link
+      try {
+        await launchUrl(fallbackUri, mode: LaunchMode.externalApplication);
+      } catch (_) {
+        showToast(message: 'Could not open Telegram');
+      }
+    }
+
+    if (mounted) Navigator.pop(context);
+  }
+
+  Future<void> _shareToFacebook() async {
+    final encodedUrl = Uri.encodeComponent(widget.shareLink);
+
+    // Try deep link first
+    final fbAppUri = Uri.parse(
+      'fb://facewebmodal/f?href=https://www.facebook.com/sharer/sharer.php?u=$encodedUrl',
+    );
+    // Fallback universal link
+    final fallbackUri = Uri.parse(
+      'https://www.facebook.com/sharer/sharer.php?u=$encodedUrl',
+    );
+
+    try {
+      await Clipboard.setData(ClipboardData(text: widget.shareLink));
+
+      bool launched = false;
+      try {
+        launched = await launchUrl(
+          fbAppUri,
+          mode: LaunchMode.externalNonBrowserApplication,
+        );
+      } catch (_) {
+        // Ignored, will try fallback below
+      }
+
+      if (!launched) {
+        try {
+          launched = await launchUrl(
+            fallbackUri,
+            mode: LaunchMode.externalApplication,
+          );
+        } catch (_) {
+          launched = false;
+        }
+      }
+
+      if (!launched) {
+        showToast(message: 'Could not open Facebook');
+      }
+    } catch (_) {
+      showToast(message: 'Could not open Facebook');
+    }
+
+    if (mounted) Navigator.pop(context);
+  }
+
+  Future<void> _shareToTwitter() async {
+    final text = Uri.encodeComponent(widget.shareLink);
+
+    // Try deep link first (opens Twitter/X app directly)
+    final twitterAppUri = Uri.parse('twitter://post?message=$text');
+    final twitterTweetUri = Uri.parse('twitter://tweet?text=$text');
+    // Fallback universal link
+    final fallbackUri = Uri.parse('https://twitter.com/intent/tweet?url=$text');
+
+    try {
+      bool launched = await launchUrl(
+        twitterAppUri,
+        mode: LaunchMode.externalNonBrowserApplication,
+      );
+
+      if (!launched) {
+        launched = await launchUrl(
+          twitterTweetUri,
+          mode: LaunchMode.externalNonBrowserApplication,
+        );
+      }
+
+      if (!launched) {
+        await launchUrl(fallbackUri, mode: LaunchMode.externalApplication);
+      }
+    } catch (e) {
+      // Deep link failed, try universal link
+      try {
+        await launchUrl(fallbackUri, mode: LaunchMode.externalApplication);
+      } catch (_) {
+        showToast(message: 'Could not open Twitter');
+      }
+    }
+
+    if (mounted) Navigator.pop(context);
+  }
+
+  String get _effectivePostId {
+    final rawPostId = widget.postId.trim();
+    if (rawPostId.isNotEmpty) return rawPostId;
+
+    if (widget.shareLink.isNotEmpty) {
+      final uri = Uri.tryParse(widget.shareLink);
+      if (uri != null) {
+        final routeIndex = uri.pathSegments.indexWhere(
+          (segment) => segment == 'post' || segment == 'flicks',
+        );
+        if (routeIndex != -1 && routeIndex + 2 < uri.pathSegments.length) {
+          final id = uri.pathSegments[routeIndex + 2].trim();
+          if (id.isNotEmpty) return id;
+        }
+      }
+    }
+    return '';
+  }
+
   Future<void> _shareToGmail() async {
+    final effectivePostId = _effectivePostId;
     final String subject;
     if (widget.groupId.isNotEmpty) {
       subject = 'Polzet Group: ${widget.username}';
-    } else if (widget.postId.isNotEmpty) {
+    } else if (effectivePostId.isNotEmpty) {
       subject = 'Post from @${widget.username}';
-    } else {
+    } else if (widget.profileId.isNotEmpty) {
       subject = 'Polzet Profile of @${widget.username}';
+    } else {
+      subject = 'Post from @${widget.username}';
     }
     final url = Uri.parse(
       'mailto:?subject=${Uri.encodeComponent(subject)}&body=${Uri.encodeComponent(widget.shareLink)}',
@@ -282,22 +428,47 @@ class _ShareBottomSheetState extends State<ShareBottomSheet> {
 
     try {
       final text = _messageController.text.trim();
+      final effectivePostId = _effectivePostId;
 
       Future<bool> sendShareMessageToChat(String chatId) async {
-        if (widget.postId.isNotEmpty) {
+        if (effectivePostId.isNotEmpty) {
           final msg = text.isEmpty ? 'Check out this post!' : text;
-          final shareResponse = await _apiServices.sharePostMessage(
-            chatId: chatId,
-            sharedPostId: widget.postId,
-            message: msg,
-          );
-          if (shareResponse['status'] == 'success') {
-            final newCount = await _apiServices.addShareCount(
-              postId: widget.postId,
+          try {
+            final shareResponse = await _apiServices.sharePostMessage(
+              chatId: chatId,
+              sharedPostId: effectivePostId,
+              message: msg,
             );
-            if (newCount != null && widget.onShareSuccess != null) {
-              widget.onShareSuccess!(newCount);
+            if (shareResponse['status'] == 'success') {
+              final newCount = await _apiServices.addShareCount(
+                postId: effectivePostId,
+              );
+              if (newCount != null && widget.onShareSuccess != null) {
+                widget.onShareSuccess!(newCount);
+              }
+              return true;
             }
+          } catch (e) {
+            debugPrint('Error sending post via sharePostMessage: $e');
+          }
+
+          // Fallback if sharePostMessage fails: send post link directly as a message
+          final postLink =
+              widget.shareLink.isNotEmpty &&
+                  (widget.shareLink.contains('/post/') ||
+                      widget.shareLink.contains('/flicks/'))
+              ? widget.shareLink
+              : (widget.username.isNotEmpty
+                    ? DeepLinkService.generatePostLink(
+                        widget.username,
+                        effectivePostId,
+                      )
+                    : widget.shareLink);
+          if (postLink.isNotEmpty) {
+            await _apiServices.sendMessage(
+              chatId: chatId,
+              text: text.isEmpty ? postLink : '$text\n$postLink',
+            );
             return true;
           }
           return false;
@@ -311,8 +482,19 @@ class _ShareBottomSheetState extends State<ShareBottomSheet> {
             message: msg,
           );
           return shareResponse['status'] == 'success';
+        } else if (widget.profileId.isNotEmpty) {
+          final profileLink = widget.shareLink.isNotEmpty
+              ? widget.shareLink
+              : (widget.username.isNotEmpty
+                    ? DeepLinkService.generateProfileLink(widget.username)
+                    : '');
+          await _apiServices.sendMessage(
+            chatId: chatId,
+            text: text.isEmpty ? profileLink : '$text\n$profileLink',
+          );
+          return true;
         } else {
-          // Profile share & general fallback: send message text with shareLink (https://$host/$username)
+          // General fallback: send message text with shareLink
           await _apiServices.sendMessage(
             chatId: chatId,
             text: text.isEmpty
@@ -346,7 +528,7 @@ class _ShareBottomSheetState extends State<ShareBottomSheet> {
 
       String successMsg = 'Shared successfully';
       String failMsg = 'Failed to share';
-      if (widget.postId.isNotEmpty) {
+      if (effectivePostId.isNotEmpty) {
         successMsg = 'Post sent';
         failMsg = 'Failed to share post';
       } else if (widget.profileId.isNotEmpty) {
@@ -491,13 +673,16 @@ class _ShareBottomSheetState extends State<ShareBottomSheet> {
                           final avatarUrl = _userAvatar(item);
                           final name = _userName(item);
                           final isGroup = item['is_group'] == true;
-                          final rawUsername = (item['username'] ?? item['name'] ?? name)
-                              .toString()
-                              .trim()
-                              .toLowerCase();
-                          final bool isPolzetAi = !isGroup && rawUsername == 'polzet_ai';
+                          final rawUsername =
+                              (item['username'] ?? item['name'] ?? name)
+                                  .toString()
+                                  .trim()
+                                  .toLowerCase();
+                          final bool isPolzetAi =
+                              !isGroup && rawUsername == 'polzet_ai';
                           final bool isVerified =
-                              !isGroup && (isPolzetAi || rawUsername == 'polzet');
+                              !isGroup &&
+                              (isPolzetAi || rawUsername == 'polzet');
 
                           final isSelected = isGroup
                               ? _selectedGroupIds.contains(item['id'])
@@ -536,12 +721,13 @@ class _ShareBottomSheetState extends State<ShareBottomSheet> {
                                             ClipOval(
                                               child: Center(
                                                 child: Padding(
-                                                  padding: const EdgeInsets.only(
-                                                    top: 10,
-                                                    bottom: 0,
-                                                    left: 12,
-                                                    right: 10,
-                                                  ),
+                                                  padding:
+                                                      const EdgeInsets.only(
+                                                        top: 10,
+                                                        bottom: 0,
+                                                        left: 12,
+                                                        right: 10,
+                                                      ),
                                                   child: Image.asset(
                                                     Assets.images.icSplash.path,
                                                   ),
@@ -617,7 +803,10 @@ class _ShareBottomSheetState extends State<ShareBottomSheet> {
                                                                 )
                                                               : DecorationImage(
                                                                   image: AssetImage(
-                                                                    Assets.images.icAvatar.path,
+                                                                    Assets
+                                                                        .images
+                                                                        .icAvatar
+                                                                        .path,
                                                                   ),
                                                                   fit: BoxFit
                                                                       .cover,
@@ -720,75 +909,129 @@ class _ShareBottomSheetState extends State<ShareBottomSheet> {
               ),
 
               // Divider
-              Divider(
-                color: Theme.of(context).colorScheme.outlineVariant,
-                height: 1,
-              ),
+              if (widget.showShareOptions ||
+                  _selectedUserIds.isNotEmpty ||
+                  _selectedGroupIds.isNotEmpty)
+                Divider(
+                  color: Theme.of(context).colorScheme.outlineVariant,
+                  height: 1,
+                ),
 
-              if (_selectedUserIds.isEmpty && _selectedGroupIds.isEmpty)
+              if (widget.showShareOptions &&
+                  _selectedUserIds.isEmpty &&
+                  _selectedGroupIds.isEmpty)
                 // Share Options
                 Padding(
-                  padding: EdgeInsets.only(
-                    top: 5.h,
-                    bottom: 15.h,
-                    left: 20,
-                    right: 20,
-                  ),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      _buildShareOption(
-                        iconWidget: const FaIcon(
-                          FontAwesomeIcons.whatsapp,
-                          color: Color(0xFF25D366),
-                          size: 32,
+                  padding: EdgeInsets.only(top: 5.h, bottom: 15.h),
+                  child: LayoutBuilder(
+                    builder: (context, constraints) {
+                      const double horizontalPadding = 16.0;
+                      final double itemWidth = math.max(
+                        60.0,
+                        (constraints.maxWidth - (horizontalPadding * 2)) / 5,
+                      );
+
+                      return SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        physics: const BouncingScrollPhysics(),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: horizontalPadding,
                         ),
-                        label: 'Whatsapp',
-                        onTap: _shareToWhatsApp,
-                      ),
-                      _buildShareOption(
-                        iconWidget: const FaIcon(
-                          FontAwesomeIcons.instagram,
-                          color: Color(0xFFE1306C),
-                          size: 32,
-                        ),
-                        label: 'Instagram',
-                        onTap: _shareToInstagram,
-                      ),
-                      _buildShareOption(
-                        iconWidget: Image.asset(
-                          'assets/images/ic_google.png',
-                          height: 30,
-                          width: 30,
-                        ),
-                        label: 'Gmail',
-                        onTap: _shareToGmail,
-                      ),
-                      _buildShareOption(
-                        iconWidget: Container(
-                          padding: const EdgeInsets.all(8),
-                          decoration: BoxDecoration(
-                            color: isDarkMode
-                                ? const Color(0xFF343434)
-                                : Theme.of(
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            _buildShareOption(
+                              width: itemWidth,
+                              iconWidget: const FaIcon(
+                                FontAwesomeIcons.whatsapp,
+                                color: Color(0xFF25D366),
+                                size: 32,
+                              ),
+                              label: 'Whatsapp',
+                              onTap: _shareToWhatsApp,
+                            ),
+                            _buildShareOption(
+                              width: itemWidth,
+                              iconWidget: const FaIcon(
+                                FontAwesomeIcons.instagram,
+                                color: Color(0xFFE1306C),
+                                size: 32,
+                              ),
+                              label: 'Instagram',
+                              onTap: _shareToInstagram,
+                            ),
+
+                            _buildShareOption(
+                              width: itemWidth,
+                              iconWidget: const FaIcon(
+                                FontAwesomeIcons.telegram,
+                                color: Color(0xFF0088CC),
+                                size: 32,
+                              ),
+                              label: 'Telegram',
+                              onTap: _shareToTelegram,
+                            ),
+                            _buildShareOption(
+                              width: itemWidth,
+                              iconWidget: const FaIcon(
+                                FontAwesomeIcons.facebook,
+                                color: Color(0xFF1877F2),
+                                size: 32,
+                              ),
+                              label: 'Facebook',
+                              onTap: _shareToFacebook,
+                            ),
+                            _buildShareOption(
+                              width: itemWidth,
+                              iconWidget:  FaIcon(
+                                FontAwesomeIcons.xTwitter,
+                                color: Theme.of(context).colorScheme.onBackground,
+                                size: 32,
+                              ),
+                              label: 'Twitter',
+                              onTap: _shareToTwitter,
+                            ),
+                            _buildShareOption(
+                              width: itemWidth,
+                              iconWidget: Image.asset(
+                                'assets/images/ic_google.png',
+                                height: 30,
+                                width: 30,
+                              ),
+                              label: 'Gmail',
+                              onTap: _shareToGmail,
+                            ),
+                            _buildShareOption(
+                              width: itemWidth,
+                              iconWidget: Container(
+                                padding: const EdgeInsets.all(8),
+                                decoration: BoxDecoration(
+                                  color: isDarkMode
+                                      ? const Color(0xFF343434)
+                                      : Theme.of(
+                                          context,
+                                        ).colorScheme.primary.withOpacity(0.1),
+                                  borderRadius: BorderRadius.circular(8),
+                                ),
+                                child: Icon(
+                                  FeatherIcons.link,
+                                  color: Theme.of(
                                     context,
-                                  ).colorScheme.primary.withOpacity(0.1),
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: Icon(
-                            FeatherIcons.link,
-                            color: Theme.of(context).colorScheme.onPrimary,
-                            size: 20,
-                          ),
+                                  ).colorScheme.onPrimary,
+                                  size: 20,
+                                ),
+                              ),
+                              label: 'Copy link',
+                              onTap: _copyLink,
+                            ),
+                          ],
                         ),
-                        label: 'Copy link',
-                        onTap: _copyLink,
-                      ),
-                    ],
+                      );
+                    },
                   ),
                 )
-              else
+              else if (_selectedUserIds.isNotEmpty ||
+                  _selectedGroupIds.isNotEmpty)
                 // Send Message Area
                 Padding(
                   padding: EdgeInsets.only(
@@ -897,31 +1140,40 @@ class _ShareBottomSheetState extends State<ShareBottomSheet> {
     required Widget iconWidget,
     required String label,
     required VoidCallback onTap,
+    double? width,
   }) {
     final txt = AppTextColors.of(context);
     return GestureDetector(
       onTap: onTap,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            width: 60,
-            height: 60,
-            decoration: BoxDecoration(
-              color: Colors.transparent,
-              borderRadius: BorderRadius.circular(15),
+      child: Container(
+        width: width,
+        alignment: Alignment.center,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            Container(
+              width: 60,
+              height: 60,
+              decoration: BoxDecoration(
+                color: Colors.transparent,
+                borderRadius: BorderRadius.circular(15),
+              ),
+              child: Center(child: iconWidget),
             ),
-            child: Center(child: iconWidget),
-          ),
-          Text(
-            label,
-            style: AppTextStyles.bodyText.copyWith(
-              fontSize: 12.5,
-              fontWeight: FontWeight.w400,
-              color: txt.title,
+            Text(
+              label,
+              style: AppTextStyles.bodyText.copyWith(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w400,
+                color: txt.title,
+              ),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.center,
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

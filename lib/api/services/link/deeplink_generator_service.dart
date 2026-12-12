@@ -18,14 +18,17 @@ class DeepLinkService {
   StreamSubscription<Uri>? _sub;
   Uri? _initialLink;
   Function(String username, String postId)? _onPostLinkReceived;
+  Function(String username, String postId)? _onFlicksLinkReceived;
   Function(String username)? _onProfileLinkReceived;
 
-  /*---- Parameters: username, postId, profile ----*/
+  /*---- Parameters: username, postId, flicks, profile ----*/
   Future<void> initialize({
     required Function(String username, String postId) onPostLinkReceived,
+    Function(String username, String postId)? onFlicksLinkReceived,
     required Function(String username) onProfileLinkReceived,
   }) async {
     _onPostLinkReceived = onPostLinkReceived;
+    _onFlicksLinkReceived = onFlicksLinkReceived;
     _onProfileLinkReceived = onProfileLinkReceived;
 
     try {
@@ -72,7 +75,7 @@ class DeepLinkService {
           uri.host == ApiConfig.deepLinkHost) {
         _handleHttpsLink(uri);
       } else if (uri.scheme == 'polzet') {
-        if (uri.host == 'post') {
+        if (uri.host == 'post' || uri.host == 'flicks') {
           _handleCustomSchemePost(uri);
         } else if (uri.host == 'profile') {
           _handleCustomSchemeProfile(uri);
@@ -91,19 +94,33 @@ class DeepLinkService {
 
     if (pathSegments.isEmpty) return;
 
-    // Expected format: /post/{username}/{postId}
-    if (pathSegments[0] == 'post') {
+    // Expected format: /post/{username}/{postId} or /flicks/{username}/{postId}
+    if (pathSegments[0] == 'post' || pathSegments[0] == 'flicks') {
+      final isFlicks = pathSegments[0] == 'flicks';
+      String? username;
+      String? postId;
       if (pathSegments.length >= 3) {
-        final username = pathSegments[1];
-        final postId = pathSegments[2];
+        username = pathSegments[1];
+        postId = pathSegments[2];
+      } else if (isFlicks && pathSegments.length == 2) {
+        username = 'user';
+        postId = pathSegments[1];
+      }
 
-        debugPrint('Parsed HTTPS link - Username: $username, PostId: $postId');
+      if (username != null && postId != null) {
+        debugPrint(
+          'Parsed HTTPS ${pathSegments[0]} link - Username: $username, PostId: $postId',
+        );
 
-        if (_onPostLinkReceived != null) {
+        if (isFlicks && _onFlicksLinkReceived != null) {
+          _onFlicksLinkReceived!(username, postId);
+        } else if (_onPostLinkReceived != null) {
           _onPostLinkReceived!(username, postId);
         }
       } else {
-        debugPrint('Invalid post link format - insufficient path segments');
+        debugPrint(
+          'Invalid ${pathSegments[0]} link format - insufficient path segments',
+        );
       }
     }
     // Expected format: /profile/{username}
@@ -131,30 +148,41 @@ class DeepLinkService {
       }
     } else {
       debugPrint(
-        'Invalid link format - expected /post/, /profile/ prefix, or direct username',
+        'Invalid link format - expected /post/, /flicks/, /profile/ prefix, or direct username',
       );
     }
   }
 
-  /// Handle custom scheme post deep links
+  /// Handle custom scheme post / flicks deep links
   void _handleCustomSchemePost(Uri uri) {
     final pathSegments = uri.pathSegments;
+    final isFlicks = uri.host == 'flicks';
 
-    // Expected format: polzet://post/{username}/{postId}
+    // Expected format: polzet://post/{username}/{postId} or polzet://flicks/{username}/{postId}
     if (pathSegments.length >= 2) {
       final username = pathSegments[0];
       final postId = pathSegments[1];
 
       debugPrint(
-        'Parsed custom scheme post - Username: $username, PostId: $postId',
+        'Parsed custom scheme ${uri.host} - Username: $username, PostId: $postId',
       );
 
-      if (_onPostLinkReceived != null) {
+      if (isFlicks && _onFlicksLinkReceived != null) {
+        _onFlicksLinkReceived!(username, postId);
+      } else if (_onPostLinkReceived != null) {
         _onPostLinkReceived!(username, postId);
+      }
+    } else if (isFlicks && pathSegments.length == 1) {
+      final postId = pathSegments[0];
+      debugPrint('Parsed custom scheme flicks - PostId: $postId');
+      if (_onFlicksLinkReceived != null) {
+        _onFlicksLinkReceived!('user', postId);
+      } else if (_onPostLinkReceived != null) {
+        _onPostLinkReceived!('user', postId);
       }
     } else {
       debugPrint(
-        'Invalid custom scheme post format - insufficient path segments',
+        'Invalid custom scheme ${uri.host} format - insufficient path segments',
       );
     }
   }
@@ -185,6 +213,7 @@ class DeepLinkService {
     _sub?.cancel();
     _sub = null;
     _onPostLinkReceived = null;
+    _onFlicksLinkReceived = null;
     _onProfileLinkReceived = null;
   }
 
@@ -196,6 +225,16 @@ class DeepLinkService {
   static String generatePostLink(String username, String postId) {
     final host = ApiConfig.deepLinkHost;
     return 'https://$host/post/$username/$postId';
+  }
+
+  /// Generate a shareable HTTPS link for a video (flicks) post
+  /// [username] - Username of the post author
+  /// [postId] - ID of the post
+  ///
+  /// Returns: https://{host}/flicks/{username}/{postId}
+  static String generateFlicksLink(String username, String postId) {
+    final host = ApiConfig.deepLinkHost;
+    return 'https://$host/flicks/$username/$postId';
   }
 
   /// Generate a shareable HTTPS link for a profile
@@ -220,9 +259,14 @@ class DeepLinkService {
   /// [username] - Username of the post author
   /// [postId] - ID of the post
   ///
-  /// Returns: polzet://post/{username}/{postId}
-  static String generateCustomSchemeLink(String username, String postId) {
-    return 'polzet://post/$username/$postId';
+  /// Returns: polzet://post/{username}/{postId} or polzet://flicks/{username}/{postId}
+  static String generateCustomSchemeLink(
+    String username,
+    String postId, {
+    bool isVideo = false,
+  }) {
+    final prefix = isVideo ? 'flicks' : 'post';
+    return 'polzet://$prefix/$username/$postId';
   }
 
   /// ✅ MAIN SHARE METHOD - USE THIS ONE
@@ -234,8 +278,11 @@ class DeepLinkService {
   static Future<void> sharePost({
     required String username,
     required String postId,
+    bool isVideo = false,
   }) async {
-    final String postLink = generatePostLink(username, postId);
+    final String postLink = isVideo
+        ? generateFlicksLink(username, postId)
+        : generatePostLink(username, postId);
 
     try {
       if (Platform.isAndroid) {
@@ -261,8 +308,11 @@ class DeepLinkService {
     required String username,
     required String postId,
     String? message,
+    bool isVideo = false,
   }) async {
-    final String postLink = generatePostLink(username, postId);
+    final String postLink = isVideo
+        ? generateFlicksLink(username, postId)
+        : generatePostLink(username, postId);
     final String shareText = message != null ? '$message\n$postLink' : postLink;
 
     try {

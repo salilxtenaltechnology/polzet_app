@@ -17,7 +17,7 @@ import '../../../../core/themes/app_text_colors.dart';
 import '../../../../core/themes/app_text_styles.dart';
 import '../../../../gen/assets.gen.dart';
 import '../../../../mixin/utility_mixins.dart';
-import '../../../../provider/private_chat_provider.dart';
+import '../../../../provider/chat/private_chat_provider.dart';
 import '../../../../provider/public_profile_provider.dart';
 import '../../../../data/token/shared_preferences.dart';
 import '../../../../widgets/button/back_button.dart';
@@ -29,7 +29,7 @@ import '../../../../widgets/tabbar/indicatore_animation.dart';
 import '../../../../widgets/base64/image_convert.dart';
 import '../../home feed/rank/result/image/image_result_screen.dart';
 import '../../home feed/rank/result/things/things_result_screen.dart';
-import '../../new poll/add_new_poll.dart';
+import '../../create/poll/new_poll.dart';
 import '../../../../models/poll/inspired_poll_data.dart';
 import '../../message/chat/private/private_chat_screen.dart';
 import '../rank/image/public_user_image_ranking.dart';
@@ -40,6 +40,7 @@ import '../../../../widgets/image/app_cached_network_image.dart';
 import '../../../../widgets/expandable_bio.dart';
 import '../../../../widgets/expandable_description_with_hashtags.dart';
 import '../../../../widgets/image/post_images_carousel.dart';
+import '../../../../widgets/video/post_video_player.dart';
 
 import '../../../../api/api_service.dart';
 import '../../../../models/posts/user_post_model.dart';
@@ -92,8 +93,8 @@ class _PublicProfileScreenBodyState extends State<_PublicProfileScreenBody>
   bool hasMorePosts = false;
   int postsCurrentPage = 1;
   int? totalPollsCount;
-  List<UserPostModel> cachedThingsPosts = [];
-  List<UserPostModel> cachedImagesPosts = [];
+  List<UserPostModel> cachedPosts = [];
+  List<UserPostModel> cachedPolls = [];
 
   void _initializePostStates(List<UserPostModel> posts) {
     for (var post in posts) {
@@ -135,6 +136,7 @@ class _PublicProfileScreenBodyState extends State<_PublicProfileScreenBody>
   Map<String, int> postSharesCounts = {};
 
   final Set<String> locallyVotedPostIds = {};
+  final Set<String> _votingPollPostIds = {};
   final Map<String, Map<dynamic, double>> locallyUpdatedPercentages = {};
   final Map<String, String> locallyUpdatedTotalVotes = {};
 
@@ -932,8 +934,8 @@ class _PublicProfileScreenBodyState extends State<_PublicProfileScreenBody>
                         context,
                       ).colorScheme.onBackground.withOpacity(0.5),
                       tabs: [
-                        Tab(text: AppLocalizations.of(context)!.things),
-                        Tab(text: AppLocalizations.of(context)!.images),
+                        Tab(text: AppLocalizations.of(context)!.posts),
+                        Tab(text: AppLocalizations.of(context)!.polls),
                       ],
                     ),
                   ),
@@ -952,7 +954,7 @@ class _PublicProfileScreenBodyState extends State<_PublicProfileScreenBody>
                               color: Theme.of(context).colorScheme.onPrimary,
                             ),
                           )
-                        : cachedThingsPosts.isEmpty
+                        : cachedPosts.isEmpty
                         ? Center(
                             child: Column(
                               mainAxisAlignment: MainAxisAlignment.center,
@@ -972,7 +974,7 @@ class _PublicProfileScreenBodyState extends State<_PublicProfileScreenBody>
                                       ),
 
                                 Text(
-                                  AppLocalizations.of(context)!.nothingspollyet,
+                                  AppLocalizations.of(context)!.nopostsavailable,
                                   textAlign: TextAlign.center,
                                   style: AppTextStyles.sectionHeading.copyWith(
                                     fontSize: 18.5,
@@ -1004,13 +1006,14 @@ class _PublicProfileScreenBodyState extends State<_PublicProfileScreenBody>
                                 100,
                               ),
                               itemCount:
-                                  cachedThingsPosts.length +
+                                  cachedPosts.length +
                                   (isLoadingMorePosts ? 1 : 0),
                               itemBuilder: (context, index) {
-                                if (index < cachedThingsPosts.length) {
+                                if (index < cachedPosts.length) {
+                                  final post = cachedPosts[index];
                                   return _buildSimplePostCard(
-                                    cachedThingsPosts[index],
-                                    isImage: false,
+                                    post,
+                                    isImage: post.images.isNotEmpty,
                                     userProvider: publicProfileProvider,
                                   );
                                 } else {
@@ -1036,7 +1039,7 @@ class _PublicProfileScreenBodyState extends State<_PublicProfileScreenBody>
                               color: Theme.of(context).colorScheme.primary,
                             ),
                           )
-                        : cachedImagesPosts.isEmpty
+                        : cachedPolls.isEmpty
                         ? Center(
                             child: Column(
                               mainAxisAlignment: MainAxisAlignment.center,
@@ -1051,7 +1054,7 @@ class _PublicProfileScreenBodyState extends State<_PublicProfileScreenBody>
                                       ),
                                 const SizedBox(height: 5),
                                 Text(
-                                  AppLocalizations.of(context)!.noimagepollyet,
+                                  'No polls yet',
                                   textAlign: TextAlign.center,
                                   style: AppTextStyles.sectionHeading.copyWith(
                                     fontSize: 18.5,
@@ -1083,13 +1086,14 @@ class _PublicProfileScreenBodyState extends State<_PublicProfileScreenBody>
                                 100,
                               ),
                               itemCount:
-                                  cachedImagesPosts.length +
+                                  cachedPolls.length +
                                   (isLoadingMorePosts ? 1 : 0),
                               itemBuilder: (context, index) {
-                                if (index < cachedImagesPosts.length) {
+                                if (index < cachedPolls.length) {
+                                  final post = cachedPolls[index];
                                   return _buildSimplePostCard(
-                                    cachedImagesPosts[index],
-                                    isImage: true,
+                                    post,
+                                    isImage: post.isImagePoll,
                                     userProvider: publicProfileProvider,
                                   );
                                 } else {
@@ -1238,37 +1242,19 @@ class _PublicProfileScreenBodyState extends State<_PublicProfileScreenBody>
         page: 1,
       );
       if (mounted) {
-        final isPolzetAiProfile = username.trim().toLowerCase() == 'polzet_ai';
+        final mappedPosts = response.results
+            .where((post) => post.polls.isEmpty && post.hasPostContent)
+            .toList();
 
-        final mappedThings = response.results.where((post) {
-          if (post.polls.isEmpty) return false;
-          final isPolzetAiPost =
-              isPolzetAiProfile ||
-              post.user.trim().toLowerCase() == 'polzet_ai';
-          if (isPolzetAiPost && post.images.isNotEmpty) return false;
-          return post.polls.every(
-            (poll) => poll.options.every(
-              (o) => o.text != null && o.text!.isNotEmpty && o.image == null,
-            ),
-          );
-        }).toList();
-
-        final mappedImages = response.results.where((post) {
-          final isPolzetAiPost =
-              isPolzetAiProfile ||
-              post.user.trim().toLowerCase() == 'polzet_ai';
-          return (isPolzetAiPost && post.images.isNotEmpty) ||
-              post.images.isNotEmpty ||
-              post.polls.any(
-                (poll) => poll.options.any((o) => o.image != null),
-              );
-        }).toList();
+        final mappedPolls = response.results
+            .where((post) => post.polls.isNotEmpty)
+            .toList();
 
         _initializePostStates(response.results);
 
         setState(() {
-          cachedThingsPosts = mappedThings;
-          cachedImagesPosts = mappedImages;
+          cachedPosts = mappedPosts;
+          cachedPolls = mappedPolls;
           postsCurrentPage = 1;
           hasMorePosts = response.next != null && response.next!.isNotEmpty;
           totalPollsCount = response.count;
@@ -1308,43 +1294,25 @@ class _PublicProfileScreenBodyState extends State<_PublicProfileScreenBody>
       );
 
       if (mounted) {
-        final isPolzetAiProfile = username.trim().toLowerCase() == 'polzet_ai';
+        final mappedPosts = response.results
+            .where((post) => post.polls.isEmpty && post.hasPostContent)
+            .toList();
 
-        final mappedThings = response.results.where((post) {
-          if (post.polls.isEmpty) return false;
-          final isPolzetAiPost =
-              isPolzetAiProfile ||
-              post.user.trim().toLowerCase() == 'polzet_ai';
-          if (isPolzetAiPost && post.images.isNotEmpty) return false;
-          return post.polls.every(
-            (poll) => poll.options.every(
-              (o) => o.text != null && o.text!.isNotEmpty && o.image == null,
-            ),
-          );
-        }).toList();
-
-        final mappedImages = response.results.where((post) {
-          final isPolzetAiPost =
-              isPolzetAiProfile ||
-              post.user.trim().toLowerCase() == 'polzet_ai';
-          return (isPolzetAiPost && post.images.isNotEmpty) ||
-              post.images.isNotEmpty ||
-              post.polls.any(
-                (poll) => poll.options.any((o) => o.image != null),
-              );
-        }).toList();
+        final mappedPolls = response.results
+            .where((post) => post.polls.isNotEmpty)
+            .toList();
 
         _initializePostStates(response.results);
 
         setState(() {
-          for (final item in mappedThings) {
-            if (!cachedThingsPosts.any((p) => p.id == item.id)) {
-              cachedThingsPosts.add(item);
+          for (final item in mappedPosts) {
+            if (!cachedPosts.any((p) => p.id == item.id)) {
+              cachedPosts.add(item);
             }
           }
-          for (final item in mappedImages) {
-            if (!cachedImagesPosts.any((p) => p.id == item.id)) {
-              cachedImagesPosts.add(item);
+          for (final item in mappedPolls) {
+            if (!cachedPolls.any((p) => p.id == item.id)) {
+              cachedPolls.add(item);
             }
           }
           postsCurrentPage = nextPage;
@@ -1378,9 +1346,95 @@ class _PublicProfileScreenBodyState extends State<_PublicProfileScreenBody>
     }
   }
 
+  Widget _buildPostVideoPlayer(BuildContext context, UserPostModel post) {
+    final profile = Provider.of<PublicProfileProvider>(
+      context,
+      listen: false,
+    ).userProfile;
+    return PostVideoPlayer(
+      video: post.video!,
+      postId: post.id,
+      userId: post.userId ?? widget.userId,
+      username: post.user,
+      displayName: () {
+        final fn = post.userFirstName?.trim() ?? '';
+        final ln = post.userLastName?.trim() ?? '';
+        final full = '$fn $ln'.trim();
+        return full.isNotEmpty ? full : post.user;
+      }(),
+      userProfileImage: post.userProfileImage,
+      description: post.description,
+      followingStatus: _getEffectiveFollowStatus(
+        profile?.followStatus,
+        profile != null,
+      ).name,
+      initialIsLiked: postLikeStates[post.id] ?? post.isLiked,
+      initialLikesCount: postLikeCounts[post.id] ?? post.likesCount,
+      initialCommentsCount: postCommentsCounts[post.id] ?? post.comments.length,
+      initialSharesCount: postSharesCounts[post.id] ?? post.sharesCount,
+      initialInspiredCount: post.inspiredCount,
+      initialIsSaved: postSaveStates[post.id] ?? post.isSaved,
+      fitFeedResolution: true,
+      onFollowStatusChanged: (newStatus) {
+        if (mounted) {
+          setState(() {
+            _localFollowStatus = _parseFollowStatus(newStatus);
+          });
+        }
+      },
+      onLikeChanged: (newIsLiked, newLikesCount) {
+        if (!mounted) return;
+        setState(() {
+          postLikeStates[post.id] = newIsLiked;
+          postLikeCounts[post.id] = newLikesCount;
+        });
+        if (newLikesCount > 0) {
+          _fetchLikedUsersSilently(post.id, force: true);
+        } else {
+          setState(() {
+            postLikedUsers.remove(post.id);
+          });
+        }
+      },
+      onCommentsCountChanged: (newCount) {
+        if (!mounted) return;
+        setState(() {
+          postCommentsCounts[post.id] = newCount;
+        });
+      },
+      onSaveChanged: (newIsSaved) {
+        if (!mounted) return;
+        setState(() {
+          postSaveStates[post.id] = newIsSaved;
+          post.isSaved = newIsSaved;
+        });
+      },
+    );
+  }
+
+  Widget _buildPollVideoBlock(
+    BuildContext context,
+    UserPostModel post, {
+    bool addTopSpaceIfNoHeader = false,
+  }) {
+    if (!post.hasVideo) return const SizedBox.shrink();
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () {},
+      child: Padding(
+        padding: EdgeInsets.only(
+          top: addTopSpaceIfNoHeader ? 5.h : 0,
+          bottom: 12,
+        ),
+        child: _buildPostVideoPlayer(context, post),
+      ),
+    );
+  }
+
   Widget _buildImagePostSection(BuildContext context, UserPostModel post) {
     final txt = AppTextColors.of(context);
     final hasImages = post.images.isNotEmpty;
+    final hasVideo = post.hasVideo;
     final hasDescription = post.description.trim().isNotEmpty;
 
     return Column(
@@ -1399,6 +1453,10 @@ class _PublicProfileScreenBodyState extends State<_PublicProfileScreenBody>
         if (hasImages) ...[
           PostImagesCarousel(images: post.images),
         ],
+        if (hasImages && hasVideo) SizedBox(height: 8.h),
+        if (hasVideo) ...[
+          _buildPostVideoPlayer(context, post),
+        ],
       ],
     );
   }
@@ -1409,9 +1467,19 @@ class _PublicProfileScreenBodyState extends State<_PublicProfileScreenBody>
     required PublicProfileProvider userProvider,
   }) {
     final txt = AppTextColors.of(context);
+    final bool hasPolls = post.polls.isNotEmpty;
+    final bool hasImages = post.images.isNotEmpty;
+    final bool hasVideo = post.hasVideo;
+    final bool hasDescription = post.description.trim().isNotEmpty;
 
-    if (post.polls.isEmpty && post.images.isEmpty) return const SizedBox.shrink();
-    final poll = post.polls.isNotEmpty ? post.polls.first : null;
+    if (!hasPolls && !hasImages && !hasVideo && !hasDescription) {
+      return const SizedBox.shrink();
+    }
+    if (hasPolls && post.polls.any((p) => p.options.isEmpty)) {
+      return const SizedBox.shrink();
+    }
+
+    final poll = hasPolls ? post.polls.first : null;
 
     final isLiked = postLikeStates[post.id] ?? post.isLiked;
     final isSaved = postSaveStates[post.id] ?? post.isSaved;
@@ -1745,6 +1813,10 @@ class _PublicProfileScreenBodyState extends State<_PublicProfileScreenBody>
                       ),
                     ),
                   ],
+                  if (post.hasVideo) ...[
+                    SizedBox(height: 12.h),
+                    _buildPostVideoPlayer(context, post),
+                  ],
                   const SizedBox(height: 15),
                   GestureDetector(
                     onTap: () {
@@ -2066,6 +2138,13 @@ class _PublicProfileScreenBodyState extends State<_PublicProfileScreenBody>
                           if (poll.question.isNotEmpty ||
                               post.description.isNotEmpty)
                             const SizedBox(height: 12),
+                          _buildPollVideoBlock(
+                            context,
+                            post,
+                            addTopSpaceIfNoHeader:
+                                poll.question.isEmpty &&
+                                post.description.isEmpty,
+                          ),
                           if (hasImages) ...[
                             GestureDetector(
                               onTap: post.is_polled_by_current_user
@@ -2700,6 +2779,12 @@ class _PublicProfileScreenBodyState extends State<_PublicProfileScreenBody>
                     ),
                   if (poll.question.isNotEmpty || post.description.isNotEmpty)
                     SizedBox(height: 12.h),
+                  _buildPollVideoBlock(
+                    context,
+                    post,
+                    addTopSpaceIfNoHeader:
+                        poll.question.isEmpty && post.description.isEmpty,
+                  ),
                   if (_hasImageOptions(poll)) ...[
                     if (poll.vottingType == 'single_choice')
                       _buildSingleChoiceImagePollSection(context, poll, post)
@@ -3006,7 +3091,7 @@ class _PublicProfileScreenBodyState extends State<_PublicProfileScreenBody>
 
                         navigationPush(
                           context,
-                          AddNewPoll(
+                          NewPoll(
                             inspiredData:
                                 InspiredPollData.fromUserPost(post),
                             inspiredPostId: post.id,
@@ -4019,8 +4104,8 @@ class _PublicProfileScreenBodyState extends State<_PublicProfileScreenBody>
                       ? '0'
                       : canViewPosts
                       ? (totalPollsCount ??
-                                (cachedThingsPosts.length +
-                                    cachedImagesPosts.length))
+                                (cachedPosts.length +
+                                    cachedPolls.length))
                             .toString()
                       : (profile.imagePostCount + profile.textPostCount)
                             .toString(),
@@ -4264,6 +4349,8 @@ class _PublicProfileScreenBodyState extends State<_PublicProfileScreenBody>
     dynamic optionId,
     UserPostModel post,
   ) async {
+    if (_votingPollPostIds.contains(post.id)) return;
+    _votingPollPostIds.add(post.id);
     try {
       final List<Map<String, int>> votes = [
         {
@@ -4279,13 +4366,18 @@ class _PublicProfileScreenBodyState extends State<_PublicProfileScreenBody>
         votes: votes,
       );
 
-      if (result['success'] == true) {
+      if (result['success'] == true || result['success'] == 1) {
         if (mounted) {
           setState(() {
             post.is_polled_by_current_user = true;
 
-            final currentVotes = int.tryParse(poll.totalVotes) ?? 0;
-            poll.totalVotes = (currentVotes + 1).toString();
+            final rawTotalVotes = result['data']?['total_votes'];
+            if (rawTotalVotes is num) {
+              poll.totalVotes = rawTotalVotes.toInt().toString();
+            } else {
+              final currentVotes = int.tryParse(poll.totalVotes) ?? 0;
+              poll.totalVotes = (currentVotes + 1).toString();
+            }
 
             final responseOptions = result['data']?['options'];
             final Map<dynamic, double> optPctMap = {};
@@ -4314,11 +4406,17 @@ class _PublicProfileScreenBodyState extends State<_PublicProfileScreenBody>
         showToast(message: 'Vote submitted!');
         _loadData(isRefresh: true);
       } else {
-        showToast(message: 'Failed to submit vote. Please try again.');
+        showToast(
+          message:
+              result['message']?.toString() ??
+              'Failed to submit vote. Please try again.',
+        );
       }
     } catch (e) {
       debugPrint('Error voting: $e');
       showToast(message: 'An error occurred. Please try again.');
+    } finally {
+      _votingPollPostIds.remove(post.id);
     }
   }
 
@@ -4498,6 +4596,12 @@ class _PublicProfileScreenBodyState extends State<_PublicProfileScreenBody>
             ),
           if (poll.question.isNotEmpty || post.description.isNotEmpty)
             SizedBox(height: 12.h),
+          _buildPollVideoBlock(
+            context,
+            post,
+            addTopSpaceIfNoHeader:
+                poll.question.isEmpty && post.description.isEmpty,
+          ),
           optionsWidget,
           SizedBox(height: 5.h),
         ],
@@ -4688,6 +4792,12 @@ class _PublicProfileScreenBodyState extends State<_PublicProfileScreenBody>
             ),
           if (poll.question.isNotEmpty || post.description.isNotEmpty)
             const SizedBox(height: 8),
+          _buildPollVideoBlock(
+            context,
+            post,
+            addTopSpaceIfNoHeader:
+                poll.question.isEmpty && post.description.isEmpty,
+          ),
           if (hasImages) ...[
             GestureDetector(
               onTap: () {

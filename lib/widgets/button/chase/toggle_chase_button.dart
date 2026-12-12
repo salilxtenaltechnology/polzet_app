@@ -14,6 +14,12 @@ class ToggleChaseButton extends StatefulWidget {
   final ApiService apiService;
   final bool isPrivate;
   final ValueChanged<String>? onToggle;
+  final Widget Function(
+    BuildContext context,
+    String label,
+    bool isFollowing,
+    VoidCallback onTap,
+  )? buttonBuilder;
 
   const ToggleChaseButton({
     super.key,
@@ -23,6 +29,7 @@ class ToggleChaseButton extends StatefulWidget {
     required this.apiService,
     this.isPrivate = false,
     this.onToggle,
+    this.buttonBuilder,
   });
 
   @override
@@ -37,26 +44,33 @@ class _ChaseButtonState extends State<ToggleChaseButton> {
   @override
   void initState() {
     super.initState();
-    _followStatus = widget.followStatus;
-    _originalServerStatus = widget.followStatus;
+    _followStatus = widget.followStatus.toLowerCase();
+    _originalServerStatus = _followStatus;
   }
 
   @override
   void didUpdateWidget(ToggleChaseButton oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.followStatus != widget.followStatus) {
-      _followStatus = widget.followStatus;
-      _originalServerStatus = widget.followStatus;
+    if (oldWidget.followStatus != widget.followStatus ||
+        oldWidget.userId != widget.userId ||
+        oldWidget.username != widget.username) {
+      _followStatus = widget.followStatus.toLowerCase();
+      _originalServerStatus = _followStatus;
+      _isProcessing = false;
     }
   }
 
   String get _buttonLabel {
     switch (_followStatus) {
       case 'following':
+      case 'rechase':
+      case 'chasing':
       case 'both':
+      case 'friends':
         return 'Chasing';
       case 'followers':
       case 'follower':
+      case 'chase':
         return 'Chase Back';
       case 'requested':
       case 'pending':
@@ -68,7 +82,10 @@ class _ChaseButtonState extends State<ToggleChaseButton> {
 
   bool get isFollowing =>
       _followStatus == 'following' ||
+      _followStatus == 'rechase' ||
+      _followStatus == 'chasing' ||
       _followStatus == 'both' ||
+      _followStatus == 'friends' ||
       _followStatus == 'requested' ||
       _followStatus == 'pending';
 
@@ -106,8 +123,10 @@ class _ChaseButtonState extends State<ToggleChaseButton> {
         // Unfriend
         final nextStatus =
             (_originalServerStatus == 'both' ||
+                _originalServerStatus == 'friends' ||
                 _originalServerStatus == 'followers' ||
-                _originalServerStatus == 'follower')
+                _originalServerStatus == 'follower' ||
+                _originalServerStatus == 'chase')
             ? 'followers'
             : 'none';
 
@@ -128,7 +147,8 @@ class _ChaseButtonState extends State<ToggleChaseButton> {
         final nextStatus = widget.isPrivate
             ? 'requested'
             : ((_originalServerStatus == 'followers' ||
-                      _originalServerStatus == 'follower')
+                      _originalServerStatus == 'follower' ||
+                      _originalServerStatus == 'chase')
                   ? 'both'
                   : 'following');
 
@@ -165,6 +185,15 @@ class _ChaseButtonState extends State<ToggleChaseButton> {
 
   @override
   Widget build(BuildContext context) {
+    if (widget.buttonBuilder != null) {
+      return widget.buttonBuilder!(
+        context,
+        _buttonLabel,
+        isFollowing,
+        _toggleFollow,
+      );
+    }
+
     final isDarkMode = Theme.of(context).brightness == Brightness.dark;
     return GestureDetector(
       onTap: _toggleFollow,

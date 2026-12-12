@@ -28,6 +28,7 @@ import '../../../core/utils/bottomsheet_util.dart';
 import '../../../core/utils/like_util.dart';
 import '../../../widgets/dialog/custom_diolog.dart';
 import '../../../widgets/image/post_images_carousel.dart';
+import '../../../widgets/video/post_video_player.dart';
 import '../dashboard/dashboard_import.dart';
 import '../home_imports.dart';
 import '../profile/public/public_profile_screen.dart';
@@ -37,7 +38,7 @@ import 'rank/result/things/things_result_screen.dart';
 import 'rank/things/homefeed_things_ranking.dart';
 import '../../../languages/l10n/generated/app_localizations.dart';
 import '../../../models/poll/inspired_poll_data.dart';
-import '../new poll/add_new_poll.dart';
+import '../create/poll/new_poll.dart';
 
 class HomeFeedPostCard extends StatefulWidget {
   final HomeFeedPost post;
@@ -86,6 +87,10 @@ class _HomeFeedPostCardState extends State<HomeFeedPostCard> with UtilityMixin {
   final Map<int, bool> _animationDone = {};
 
   bool isUserBlocked = false;
+  HomeFeedVideo? _effectiveVideo;
+  Timer? _videoPollTimer;
+  int _videoPollAttempts = 0;
+  bool _isPollingVideo = false;
 
   @override
   void initState() {
@@ -97,6 +102,8 @@ class _HomeFeedPostCardState extends State<HomeFeedPostCard> with UtilityMixin {
     commentsCount = widget.post.commentsCount;
     viewLikes = [];
     sharesCount = widget.post.sharesCount;
+    _effectiveVideo = widget.post.video;
+    _syncVideoProcessingPoll();
 
     final userProvider = Provider.of<UserProvider>(context, listen: false);
     user_id = userProvider.userId;
@@ -143,8 +150,69 @@ class _HomeFeedPostCardState extends State<HomeFeedPostCard> with UtilityMixin {
   }
 
   @override
+  void dispose() {
+    _videoPollTimer?.cancel();
+    super.dispose();
+  }
+
+  void _syncVideoProcessingPoll() {
+    final video = _effectiveVideo;
+    if (video == null || !video.isProcessing) {
+      _videoPollTimer?.cancel();
+      _videoPollTimer = null;
+      return;
+    }
+    if (_videoPollTimer != null) return;
+    _videoPollTimer = Timer.periodic(
+      const Duration(seconds: 4),
+      (_) => _pollProcessingVideo(),
+    );
+    Future.microtask(_pollProcessingVideo);
+  }
+
+  Future<void> _pollProcessingVideo() async {
+    if (!mounted || _isPollingVideo) return;
+    final current = _effectiveVideo;
+    if (current == null || !current.isProcessing || _videoPollAttempts >= 30) {
+      _videoPollTimer?.cancel();
+      _videoPollTimer = null;
+      return;
+    }
+
+    _isPollingVideo = true;
+    _videoPollAttempts += 1;
+    try {
+      final updated = await ApiService().getSinglePost(
+        widget.post.user.username,
+        widget.post.id,
+      );
+      if (!mounted) return;
+      final updatedVideo = updated.video;
+      if (updatedVideo != null) {
+        setState(() {
+          _effectiveVideo = updatedVideo;
+        });
+        if (!updatedVideo.isProcessing) {
+          _videoPollTimer?.cancel();
+          _videoPollTimer = null;
+        }
+      }
+    } catch (e) {
+      debugPrint('Error polling video processing status: $e');
+    } finally {
+      _isPollingVideo = false;
+    }
+  }
+
+  @override
   void didUpdateWidget(covariant HomeFeedPostCard oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.post.id != oldWidget.post.id ||
+        widget.post.video != oldWidget.post.video) {
+      _effectiveVideo = widget.post.video;
+      _videoPollAttempts = 0;
+      _syncVideoProcessingPoll();
+    }
     if (widget.post.isSaved != oldWidget.post.isSaved) {
       isSaved = widget.post.isSaved;
     }
@@ -313,7 +381,7 @@ class _HomeFeedPostCardState extends State<HomeFeedPostCard> with UtilityMixin {
 
       if (!mounted) return;
 
-      if (result['success'] == true) {
+      if (result['success'] == true || result['success'] == 1) {
         setState(() {
           isUserBlocked = !isUserBlocked;
         });
@@ -443,6 +511,7 @@ class _HomeFeedPostCardState extends State<HomeFeedPostCard> with UtilityMixin {
 
   Future<void> _submitPollVotes(HomeFeedPoll poll) async {
     final pollKey = poll.id.toString();
+    if (pollVotingStates[pollKey] == true) return;
     final previousSelected = List<int>.from(selectedOptions[pollKey] ?? []);
     final previousIsPolled = widget.post.isPolledByCurrentUser;
     final previousTotalVotes = poll.totalVotes;
@@ -538,6 +607,7 @@ class _HomeFeedPostCardState extends State<HomeFeedPostCard> with UtilityMixin {
 
   Future<void> _submitSinglePollVote(HomeFeedPoll poll, int optionId) async {
     final pollKey = poll.id.toString();
+    if (pollVotingStates[pollKey] == true) return;
     final previousIsPolled = widget.post.isPolledByCurrentUser;
     final previousTotalVotes = poll.totalVotes;
     final previousPercentages = poll.options.map((o) => o.percentage).toList();
@@ -556,7 +626,7 @@ class _HomeFeedPostCardState extends State<HomeFeedPostCard> with UtilityMixin {
         votes: votes,
       );
 
-      if (result['success'] == true) {
+      if (result['success'] == true || result['success'] == 1) {
         if (mounted) {
           setState(() {
             widget.post.isPolledByCurrentUser = true;
@@ -702,10 +772,12 @@ class _HomeFeedPostCardState extends State<HomeFeedPostCard> with UtilityMixin {
         HomeFeedPostCard.globallyChasedUserStates[widget.post.user.userid] ??
         (widget.post.followingStatus != 'none' ? 'hidden' : 'none');
 
+    final HomeFeedVideo? activeVideo = _effectiveVideo ?? widget.post.video;
     final bool hasImages = widget.post.images.isNotEmpty;
+    final bool hasVideo = activeVideo != null && activeVideo.hasVideoContent;
     final bool hasDescription = widget.post.description.trim().isNotEmpty;
 
-    if (!hasPolls && !hasImages && !hasDescription) {
+    if (!hasPolls && !hasImages && !hasVideo && !hasDescription) {
       return const SizedBox.shrink();
     }
 
@@ -1365,7 +1437,7 @@ class _HomeFeedPostCardState extends State<HomeFeedPostCard> with UtilityMixin {
 
               if (hasPolls)
                 ..._buildPollContent()
-              else if (hasImages || hasDescription)
+              else if (hasImages || hasVideo || hasDescription)
                 Padding(
                   padding: EdgeInsets.fromLTRB(10.w, 5.h, 10.w, 10.h),
                   child: _buildImagePostSection(context, widget.post),
@@ -1483,7 +1555,7 @@ class _HomeFeedPostCardState extends State<HomeFeedPostCard> with UtilityMixin {
 
                         navigationPush(
                           context,
-                          AddNewPoll(
+                          NewPoll(
                             inspiredData: InspiredPollData.fromPost(
                               widget.post,
                             ),
@@ -1575,9 +1647,137 @@ class _HomeFeedPostCardState extends State<HomeFeedPostCard> with UtilityMixin {
     );
   }
 
+  String _resolveVideoFollowingStatus(HomeFeedPost post) {
+    final direct = post.followingStatus.trim();
+    final String serverStatus =
+        (direct.isNotEmpty && direct.toLowerCase() != 'none')
+        ? direct
+        : (post.user.isChasing && post.user.isFollowing
+              ? 'both'
+              : (post.user.isChasing
+                    ? 'following'
+                    : (post.user.isFollowing ? 'follower' : direct)));
+
+    final override =
+        HomeFeedPostCard.globallyChasedUserStates[post.user.userid];
+    if (override == 'chasing') {
+      return (serverStatus == 'follower' || serverStatus == 'followers')
+          ? 'both'
+          : 'following';
+    }
+    if (override == 'none') {
+      return (serverStatus == 'both' ||
+              serverStatus == 'follower' ||
+              serverStatus == 'followers')
+          ? 'follower'
+          : 'none';
+    }
+    if (override == 'hidden') {
+      if (serverStatus.isNotEmpty && serverStatus.toLowerCase() != 'none') {
+        return serverStatus;
+      }
+      return 'following';
+    }
+    return serverStatus;
+  }
+
+  Widget _buildPostVideoPlayer(HomeFeedPost post, HomeFeedVideo activeVideo) {
+    return PostVideoPlayer(
+      video: activeVideo,
+      postId: post.id,
+      userId: post.user.userid,
+      username: post.user.username,
+      displayName: () {
+        final fn = post.user.firstName?.trim() ?? '';
+        final ln = post.user.lastName?.trim() ?? '';
+        final full = '$fn $ln'.trim();
+        return full.isNotEmpty ? full : post.user.username;
+      }(),
+      userProfileImage: post.user.profileImage,
+      description: post.description,
+      followingStatus: _resolveVideoFollowingStatus(post),
+      initialIsLiked: isLike,
+      initialLikesCount: likesCount,
+      initialCommentsCount: commentsCount,
+      initialSharesCount: sharesCount,
+      initialInspiredCount: post.inspiredCount,
+      initialIsSaved: isSaved,
+      fitFeedResolution: true,
+      onFollowStatusChanged: (newStatus) {
+        final isNowChasing =
+            newStatus == 'following' ||
+            newStatus == 'both' ||
+            newStatus == 'requested';
+        HomeFeedPostCard.globallyChasedUserStates[post.user.userid] =
+            isNowChasing ? 'chasing' : 'none';
+        _notifyDashboardOfUpdate();
+      },
+      onLikeChanged: (newIsLiked, newLikesCount) {
+        if (!mounted) return;
+        setState(() {
+          isLike = newIsLiked;
+          likesCount = newLikesCount;
+        });
+        if (newLikesCount > 0) {
+          _fetchLikedUsersSilently(force: true);
+        } else {
+          setState(() {
+            viewLikes = [];
+          });
+        }
+      },
+      onCommentsCountChanged: (newCount) {
+        if (!mounted) return;
+        setState(() {
+          commentsCount = newCount;
+        });
+      },
+      onSaveChanged: (newIsSaved) {
+        if (!mounted) return;
+        setState(() {
+          isSaved = newIsSaved;
+          widget.post.isSaved = newIsSaved;
+        });
+      },
+    );
+  }
+
+  Widget _buildPollVideoBlock(
+    HomeFeedPost post, {
+    bool showVideo = true,
+    bool addTopSpaceIfNoHeader = false,
+  }) {
+    final activeVideo = _activeVideoForPost(post);
+    if (!showVideo || activeVideo == null || !activeVideo.hasVideoContent) {
+      return const SizedBox.shrink();
+    }
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () {},
+      child: Padding(
+        padding: EdgeInsets.only(
+          top: addTopSpaceIfNoHeader ? 5.h : 0,
+          bottom: 12,
+        ),
+        child: _buildPostVideoPlayer(post, activeVideo),
+      ),
+    );
+  }
+
+  HomeFeedVideo? _activeVideoForPost(HomeFeedPost post) {
+    return _effectiveVideo ?? post.video;
+  }
+
+  bool _hasVideoForPost(HomeFeedPost post) {
+    final activeVideo = _activeVideoForPost(post);
+    return activeVideo != null && activeVideo.hasVideoContent;
+  }
+
   Widget _buildImagePostSection(BuildContext context, HomeFeedPost post) {
     final txt = AppTextColors.of(context);
+    final HomeFeedVideo? activeVideo = _effectiveVideo ?? post.video;
     final hasImages = post.images.isNotEmpty;
+    final hasVideo = activeVideo != null && activeVideo.hasVideoContent;
     final hasDescription = post.description.trim().isNotEmpty;
 
     return Column(
@@ -1594,32 +1794,69 @@ class _HomeFeedPostCardState extends State<HomeFeedPostCard> with UtilityMixin {
           ),
         ],
         if (hasImages) ...[PostImagesCarousel(images: post.images)],
+        if (hasImages && hasVideo) SizedBox(height: 8.h),
+        if (hasVideo) ...[
+          _buildPostVideoPlayer(post, activeVideo),
+        ],
       ],
     );
   }
 
   List<Widget> _buildPollContent() {
     final txt = AppTextColors.of(context);
-    List<Widget> widgets = [];
-    for (var poll in widget.post.polls) {
+    final List<Widget> widgets = [];
+    for (int i = 0; i < widget.post.polls.length; i++) {
+      final poll = widget.post.polls[i];
+      final showVideo = i == 0;
       if (poll.pollType == 'battle') {
-        widgets.add(_buildBattlePollSection(context, poll, widget.post));
+        widgets.add(
+          _buildBattlePollSection(
+            context,
+            poll,
+            widget.post,
+            showVideo: showVideo,
+          ),
+        );
       } else if (poll.pollType == 'hot_take') {
-        widgets.add(_buildHotTakePollSection(context, poll, widget.post));
+        widgets.add(
+          _buildHotTakePollSection(
+            context,
+            poll,
+            widget.post,
+            showVideo: showVideo,
+          ),
+        );
       } else if (poll.pollType == 'this_or_that') {
-        widgets.add(_buildThisOrThatPollSection(context, poll, widget.post));
+        widgets.add(
+          _buildThisOrThatPollSection(
+            context,
+            poll,
+            widget.post,
+            showVideo: showVideo,
+          ),
+        );
       } else if (poll.pollType == 'anonymous' &&
           _hasImageOptions(poll) &&
           _hasTextOptions(poll)) {
         widgets.add(
-          _buildAnonymousImageTextPollSection(context, poll, widget.post),
+          _buildAnonymousImageTextPollSection(
+            context,
+            poll,
+            widget.post,
+            showVideo: showVideo,
+          ),
         );
       } else if (_hasImageOptions(poll)) {
         final images = _getPollImages(poll);
         if (images.isNotEmpty) {
           if (poll.vottingType == 'single_choice') {
             widgets.add(
-              _buildSingleChoiceImagePollSection(context, poll, widget.post),
+              _buildSingleChoiceImagePollSection(
+                context,
+                poll,
+                widget.post,
+                showVideo: showVideo,
+              ),
             );
           } else {
             widgets.add(
@@ -1641,6 +1878,12 @@ class _HomeFeedPostCardState extends State<HomeFeedPostCard> with UtilityMixin {
                           txt,
                         ),
                       ),
+                    _buildPollVideoBlock(
+                      widget.post,
+                      showVideo: showVideo,
+                      addTopSpaceIfNoHeader:
+                          poll.question.isEmpty && widget.post.description.isEmpty,
+                    ),
                     Container(
                       margin: const EdgeInsets.only(top: 12),
                       height: 165.h,
@@ -1653,9 +1896,38 @@ class _HomeFeedPostCardState extends State<HomeFeedPostCard> with UtilityMixin {
               ),
             );
           }
+        } else if (showVideo && _hasVideoForPost(widget.post)) {
+          widgets.add(
+            Padding(
+              padding: EdgeInsets.fromLTRB(10.w, 0, 10.w, 0),
+              child: _buildPollVideoBlock(
+                widget.post,
+                showVideo: true,
+                addTopSpaceIfNoHeader: true,
+              ),
+            ),
+          );
         }
       } else if (_hasTextOptions(poll)) {
-        widgets.add(_buildTextPollSection(context, poll, widget.post));
+        widgets.add(
+          _buildTextPollSection(
+            context,
+            poll,
+            widget.post,
+            showVideo: showVideo,
+          ),
+        );
+      } else if (showVideo && _hasVideoForPost(widget.post)) {
+        widgets.add(
+          Padding(
+            padding: EdgeInsets.fromLTRB(10.w, 0, 10.w, 0),
+            child: _buildPollVideoBlock(
+              widget.post,
+              showVideo: true,
+              addTopSpaceIfNoHeader: true,
+            ),
+          ),
+        );
       }
     }
     return widgets;
@@ -1794,8 +2066,9 @@ class _HomeFeedPostCardState extends State<HomeFeedPostCard> with UtilityMixin {
   Widget _buildAnonymousImageTextPollSection(
     BuildContext context,
     HomeFeedPoll poll,
-    HomeFeedPost post,
-  ) {
+    HomeFeedPost post, {
+    bool showVideo = true,
+  }) {
     final txt = AppTextColors.of(context);
     final validOptions = poll.options
         .where((o) => o.image != null && o.text != null && o.text!.isNotEmpty)
@@ -1940,6 +2213,12 @@ class _HomeFeedPostCardState extends State<HomeFeedPostCard> with UtilityMixin {
               ),
             if (poll.question.isNotEmpty || post.description.isNotEmpty)
               SizedBox(height: 12.h),
+            _buildPollVideoBlock(
+              post,
+              showVideo: showVideo,
+              addTopSpaceIfNoHeader:
+                  poll.question.isEmpty && post.description.isEmpty,
+            ),
             optionsWidget,
             SizedBox(height: 5.h),
           ],
@@ -2079,11 +2358,15 @@ class _HomeFeedPostCardState extends State<HomeFeedPostCard> with UtilityMixin {
               );
             }
           : () {
-              final pollKey = poll.id.toString();
-              setState(() {
-                selectedOptions[pollKey] = [index];
-              });
-              _submitPollVotes(poll);
+              if (poll.vottingType == 'single_choice') {
+                _submitSinglePollVote(poll, option.id);
+              } else {
+                final pollKey = poll.id.toString();
+                setState(() {
+                  selectedOptions[pollKey] = [index];
+                });
+                _submitPollVotes(poll);
+              }
             },
       child: SizedBox(
         height: 155.h,
@@ -2173,8 +2456,9 @@ class _HomeFeedPostCardState extends State<HomeFeedPostCard> with UtilityMixin {
   Widget _buildSingleChoiceImagePollSection(
     BuildContext context,
     HomeFeedPoll poll,
-    HomeFeedPost post,
-  ) {
+    HomeFeedPost post, {
+    bool showVideo = true,
+  }) {
     final txt = AppTextColors.of(context);
     final validOptions = poll.options.where((o) => o.image != null).toList();
     if (validOptions.isEmpty) return const SizedBox.shrink();
@@ -2279,6 +2563,12 @@ class _HomeFeedPostCardState extends State<HomeFeedPostCard> with UtilityMixin {
             ),
           if (poll.question.isNotEmpty || post.description.isNotEmpty)
             SizedBox(height: 12.h),
+          _buildPollVideoBlock(
+            post,
+            showVideo: showVideo,
+            addTopSpaceIfNoHeader:
+                poll.question.isEmpty && post.description.isEmpty,
+          ),
           optionsWidget,
           SizedBox(height: 5.h),
         ],
@@ -2413,8 +2703,9 @@ class _HomeFeedPostCardState extends State<HomeFeedPostCard> with UtilityMixin {
   Widget _buildThisOrThatPollSection(
     BuildContext context,
     HomeFeedPoll poll,
-    HomeFeedPost post,
-  ) {
+    HomeFeedPost post, {
+    bool showVideo = true,
+  }) {
     final txt = AppTextColors.of(context);
     final isDarkMode = Theme.of(context).brightness == Brightness.dark;
 
@@ -2472,6 +2763,12 @@ class _HomeFeedPostCardState extends State<HomeFeedPostCard> with UtilityMixin {
               ),
             if (poll.question.isNotEmpty || post.description.isNotEmpty)
               const SizedBox(height: 12),
+            _buildPollVideoBlock(
+              post,
+              showVideo: showVideo,
+              addTopSpaceIfNoHeader:
+                  poll.question.isEmpty && post.description.isEmpty,
+            ),
             if (hasImages) ...[
               GestureDetector(
                 onTap: post.isPolledByCurrentUser ? null : () {},
@@ -2974,8 +3271,9 @@ class _HomeFeedPostCardState extends State<HomeFeedPostCard> with UtilityMixin {
   Widget _buildHotTakePollSection(
     BuildContext context,
     HomeFeedPoll poll,
-    HomeFeedPost post,
-  ) {
+    HomeFeedPost post, {
+    bool showVideo = true,
+  }) {
     final txt = AppTextColors.of(context);
     final isDarkMode = Theme.of(context).brightness == Brightness.dark;
 
@@ -3026,6 +3324,12 @@ class _HomeFeedPostCardState extends State<HomeFeedPostCard> with UtilityMixin {
               ),
             if (poll.question.isNotEmpty || post.description.isNotEmpty)
               const SizedBox(height: 12),
+            _buildPollVideoBlock(
+              post,
+              showVideo: showVideo,
+              addTopSpaceIfNoHeader:
+                  poll.question.isEmpty && post.description.isEmpty,
+            ),
             if (firstImage != null) ...[
               GestureDetector(
                 onTap: () {},
@@ -3260,8 +3564,9 @@ class _HomeFeedPostCardState extends State<HomeFeedPostCard> with UtilityMixin {
   Widget _buildBattlePollSection(
     BuildContext context,
     HomeFeedPoll poll,
-    HomeFeedPost post,
-  ) {
+    HomeFeedPost post, {
+    bool showVideo = true,
+  }) {
     final txt = AppTextColors.of(context);
     final isDarkMode = Theme.of(context).brightness == Brightness.dark;
 
@@ -3319,6 +3624,12 @@ class _HomeFeedPostCardState extends State<HomeFeedPostCard> with UtilityMixin {
               ),
             if (poll.question.isNotEmpty || post.description.isNotEmpty)
               const SizedBox(height: 12),
+            _buildPollVideoBlock(
+              post,
+              showVideo: showVideo,
+              addTopSpaceIfNoHeader:
+                  poll.question.isEmpty && post.description.isEmpty,
+            ),
             if (hasImages) ...[
               GestureDetector(
                 onTap: post.isPolledByCurrentUser ? null : () {},
@@ -3785,8 +4096,9 @@ class _HomeFeedPostCardState extends State<HomeFeedPostCard> with UtilityMixin {
   Widget _buildTextPollSection(
     BuildContext context,
     HomeFeedPoll poll,
-    HomeFeedPost post,
-  ) {
+    HomeFeedPost post, {
+    bool showVideo = true,
+  }) {
     final txt = AppTextColors.of(context);
     final validOptions = poll.options
         .where((o) => o.text != null && o.text!.isNotEmpty)
@@ -3850,6 +4162,12 @@ class _HomeFeedPostCardState extends State<HomeFeedPostCard> with UtilityMixin {
               ),
             if (poll.question.isNotEmpty || post.description.isNotEmpty)
               const SizedBox(height: 12),
+            _buildPollVideoBlock(
+              post,
+              showVideo: showVideo,
+              addTopSpaceIfNoHeader:
+                  poll.question.isEmpty && post.description.isEmpty,
+            ),
             if (postImage != null) ...[
               Container(
                 margin: const EdgeInsets.only(bottom: 12),
@@ -3885,11 +4203,7 @@ class _HomeFeedPostCardState extends State<HomeFeedPostCard> with UtilityMixin {
                       }
                     : (isSingleChoice
                           ? () {
-                              final pollKey = poll.id.toString();
-                              setState(() {
-                                selectedOptions[pollKey] = [optionIndex];
-                              });
-                              _submitPollVotes(poll);
+                              _submitSinglePollVote(poll, option.id);
                             }
                           : () {
                               navigationPush(

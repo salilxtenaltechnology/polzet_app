@@ -12,6 +12,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:provider/provider.dart';
 
+import '../../../provider/chat/group_chat_provider.dart';
 import '../../../widgets/show_toast.dart';
 import '../../../provider/connection_provider.dart';
 import '../../../api/api_config.dart';
@@ -20,8 +21,7 @@ import '../../../core/themes/app_text_colors.dart';
 import '../../../gen/assets.gen.dart';
 import '../../../languages/l10n/generated/app_localizations.dart';
 import '../../../mixin/utility_mixins.dart';
-import '../../../provider/group_chat_provider.dart';
-import '../../../provider/private_chat_provider.dart';
+import '../../../provider/chat/private_chat_provider.dart';
 import '../../../provider/user_provider.dart';
 import '../../../core/themes/app_text_styles.dart';
 import '../../../widgets/loader.dart';

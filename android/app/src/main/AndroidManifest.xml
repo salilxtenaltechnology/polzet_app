@@ -79,6 +79,7 @@
                 <data android:scheme="https" />
                 <data android:host="www.polzet.com" />
                 <data android:pathPrefix="/post" />
+                <data android:pathPrefix="/flicks" />
                 <data android:pathPrefix="/profile" />
             </intent-filter>
     
@@ -90,6 +91,7 @@
         
                 <data android:scheme="polzet" />
                 <data android:host="post" />
+                <data android:host="flicks" />
                 <data android:host="profile" />
             </intent-filter>
               

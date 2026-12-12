@@ -55,6 +55,7 @@ class NotificationItem {
   final String? redirectTo;
   final String? clickAction;
   final NotificationActor actor;
+  final List<NotificationActor> actors;
   final NotificationPost? post;
   final NotificationMeta? meta;
   final String type;
@@ -71,6 +72,7 @@ class NotificationItem {
     this.redirectTo,
     this.clickAction,
     required this.actor,
+    this.actors = const [],
     this.post,
     this.meta,
     required this.type,
@@ -88,6 +90,7 @@ class NotificationItem {
     String? redirectTo,
     String? clickAction,
     NotificationActor? actor,
+    List<NotificationActor>? actors,
     NotificationPost? post,
     NotificationMeta? meta,
     String? type,
@@ -104,6 +107,7 @@ class NotificationItem {
       redirectTo: redirectTo ?? this.redirectTo,
       clickAction: clickAction ?? this.clickAction,
       actor: actor ?? this.actor,
+      actors: actors ?? this.actors,
       post: post ?? this.post,
       meta: meta ?? this.meta,
       type: type ?? this.type,
@@ -127,6 +131,11 @@ class NotificationItem {
       redirectTo: json['redirect_to'] as String?,
       clickAction: json['click_action'] as String?,
       actor: NotificationActor.fromJson(_asMap(json['actor'])),
+      actors: (json['actors'] is List)
+          ? (json['actors'] as List)
+                .map((e) => NotificationActor.fromJson(_asMap(e)))
+                .toList()
+          : const [],
       post: json['post'] != null
           ? NotificationPost.fromJson(_asMap(json['post']))
           : null,
@@ -150,6 +159,7 @@ class NotificationItem {
       if (redirectTo != null) 'redirect_to': redirectTo,
       if (clickAction != null) 'click_action': clickAction,
       'actor': actor.toJson(),
+      if (actors.isNotEmpty) 'actors': actors.map((e) => e.toJson()).toList(),
       if (post != null) 'post': post!.toJson(),
       if (meta != null) 'meta': meta!.toJson(),
       'type': type,
@@ -164,6 +174,7 @@ class NotificationActor {
   final String username;
   final String? avatarUrl;
   final bool isOnline;
+  final String? followStatus;
 
   NotificationActor({
     required this.userId,
@@ -171,7 +182,26 @@ class NotificationActor {
     required this.username,
     this.avatarUrl,
     required this.isOnline,
+    this.followStatus,
   });
+
+  NotificationActor copyWith({
+    String? userId,
+    String? name,
+    String? username,
+    String? avatarUrl,
+    bool? isOnline,
+    String? followStatus,
+  }) {
+    return NotificationActor(
+      userId: userId ?? this.userId,
+      name: name ?? this.name,
+      username: username ?? this.username,
+      avatarUrl: avatarUrl ?? this.avatarUrl,
+      isOnline: isOnline ?? this.isOnline,
+      followStatus: followStatus ?? this.followStatus,
+    );
+  }
 
   factory NotificationActor.fromJson(Map<String, dynamic> json) {
     String? avatar = json['avatar_url'] as String?;
@@ -194,6 +224,7 @@ class NotificationActor {
       username: json['username'] as String? ?? '',
       avatarUrl: avatar,
       isOnline: _parseBool(json['is_online']),
+      followStatus: json['follow_status'] as String?,
     );
   }
 
@@ -203,6 +234,7 @@ class NotificationActor {
     'username': username,
     if (avatarUrl != null) 'avatar_url': avatarUrl,
     'is_online': isOnline,
+    if (followStatus != null) 'follow_status': followStatus,
   };
 }
 
@@ -452,6 +484,7 @@ class NotificationMeta {
   final String? commentText;
   final String? messagePreview;
   final String? groupName;
+  final String? senderProfile;
   final int count;
   final List<dynamic> secondaryUsers;
   final dynamic requestId;
@@ -467,6 +500,7 @@ class NotificationMeta {
     this.commentText,
     this.messagePreview,
     this.groupName,
+    this.senderProfile,
     this.count = 0,
     this.secondaryUsers = const [],
     this.requestId,
@@ -489,6 +523,7 @@ class NotificationMeta {
       commentText: json['comment_text'] as String?,
       messagePreview: json['message_preview'] as String?,
       groupName: json['group_name'] as String?,
+      senderProfile: json['sender_profile'] as String?,
       count: parsedCount,
       secondaryUsers: json['secondary_users'] is List
           ? (json['secondary_users'] as List)
@@ -508,6 +543,7 @@ class NotificationMeta {
     if (commentText != null) 'comment_text': commentText,
     if (messagePreview != null) 'message_preview': messagePreview,
     if (groupName != null) 'group_name': groupName,
+    if (senderProfile != null) 'sender_profile': senderProfile,
     'count': count,
     'secondary_users': secondaryUsers,
     if (requestId != null) 'request_id': requestId,

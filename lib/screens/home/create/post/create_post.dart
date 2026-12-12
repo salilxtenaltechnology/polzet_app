@@ -3,10 +3,9 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
-
 import 'package:provider/provider.dart';
+import 'package:video_player/video_player.dart';
 
 import '../../../../api/api_service.dart';
 import '../../../../api/services/image/image_picker_service.dart';
@@ -20,59 +19,17 @@ import '../../../../languages/l10n/generated/app_localizations.dart';
 import '../../../../mixin/utility_mixins.dart';
 import '../../../../provider/user_provider.dart';
 import '../../../../widgets/appbar/common_appbar.dart';
-import '../../../../widgets/custom_text_styles.dart';
 import '../../../../widgets/dotted_border/dotted_border.dart';
-import '../../../../widgets/loader.dart';
 import '../../../../widgets/show_toast.dart';
+import '../../dashboard/dashboard_import.dart';
+import '../flicks/edit_flick_video_screen.dart';
+import '../widgets/create_media_components.dart';
 import 'preview_post.dart';
 import 'reorder_image.dart';
+import 'video_trimmer_screen.dart';
 
-class HashtagTextEditingController extends TextEditingController {
-  HashtagTextEditingController({super.text});
-
-  @override
-  TextSpan buildTextSpan({
-    required BuildContext context,
-    TextStyle? style,
-    required bool withComposing,
-  }) {
-    final bool hasComposing = withComposing && value.isComposingRangeValid;
-    if (hasComposing || !text.contains('#')) {
-      return super.buildTextSpan(
-        context: context,
-        style: style,
-        withComposing: withComposing,
-      );
-    }
-
-    final RegExp exp = RegExp(r'(#[a-zA-Z0-9_]+)');
-    final List<TextSpan> spans = [];
-
-    text.splitMapJoin(
-      exp,
-      onMatch: (Match match) {
-        spans.add(
-          TextSpan(
-            text: match.group(0),
-            style: (style ?? const TextStyle()).copyWith(
-              color: Theme.of(context).colorScheme.primary,
-              fontWeight: FontWeight.w500,
-            ),
-          ),
-        );
-        return '';
-      },
-      onNonMatch: (String nonMatch) {
-        if (nonMatch.isNotEmpty) {
-          spans.add(TextSpan(text: nonMatch, style: style));
-        }
-        return '';
-      },
-    );
-
-    return TextSpan(style: style, children: spans);
-  }
-}
+export '../widgets/create_media_components.dart'
+    show HashtagTextEditingController;
 
 class CreatePost extends StatefulWidget {
   const CreatePost({super.key});
@@ -90,35 +47,19 @@ class _CreatePostState extends State<CreatePost>
   final ApiService _apiService = ApiService();
   List<File> _selectedImages = [];
   int _selectedPreviewIndex = 0;
+  File? _selectedVideo;
+  File? _sourceVideo;
+  double? _videoTrimStartMs;
+  double? _videoTrimEndMs;
+  Duration? _selectedVideoDuration;
+  VideoPlayerController? _videoPreviewController;
+  bool _isVideoInitializing = false;
   bool _isLoading = false;
   bool _wasKeyboardVisible = false;
 
   String? _selectedCategory;
-  final List<String> _suggestedHashtags = [
-    'travel',
-    'weekend',
-    'explore',
-    'polzet',
-    'trending',
-  ];
-
-  final List<Map<String, dynamic>> _categories = [
-    {'name': 'Movies', 'image': Assets.images.icMovie.path},
-    {'name': 'Sports', 'image': Assets.images.icSports.path},
-    {'name': 'Technology', 'image': Assets.images.icTechnology.path},
-    {'name': 'AI & Tech', 'image': Assets.images.icTech.path},
-    {'name': 'Gaming', 'image': Assets.images.icGame.path},
-    {'name': 'Travel', 'image': Assets.images.icTravel.path},
-    {'name': 'Music', 'image': Assets.images.icMusic.path},
-    {'name': 'Memes', 'image': Assets.images.icMeme.path},
-    {'name': 'Fitness', 'image': Assets.images.icFiteness.path},
-    {'name': 'Fashion', 'image': Assets.images.icFashion.path},
-    {'name': 'Food', 'image': Assets.images.icFood.path},
-    {'name': 'Education', 'image': Assets.images.icBook.path},
-    {'name': 'Finance', 'image': Assets.images.icFinance.path},
-    {'name': 'Relationships', 'image': Assets.images.icRelationships.path},
-    {'name': 'Current Affairs', 'image': Assets.images.icCurrentAffairs.path},
-  ];
+  final List<Map<String, dynamic>> _categories =
+      CreateMediaDefaults.buildCategories();
 
   @override
   void initState() {
@@ -155,20 +96,64 @@ class _CreatePostState extends State<CreatePost>
     _captionController.removeListener(_onCaptionChanged);
     _captionController.dispose();
     _captionFocusNode.dispose();
+    _disposeVideoPreviewController();
 
     super.dispose();
   }
 
+  void _disposeVideoPreviewController() {
+    final controller = _videoPreviewController;
+    _videoPreviewController = null;
+    if (controller != null) {
+      controller.removeListener(_onVideoControllerUpdated);
+      controller.dispose();
+    }
+  }
+
+  void _onVideoControllerUpdated() {
+    if (mounted) {
+      setState(() {});
+    }
+  }
+
+  Future<void> _initializeVideoPreview(File videoFile) async {
+    _disposeVideoPreviewController();
+    setState(() {
+      _isVideoInitializing = true;
+    });
+
+    final controller = VideoPlayerController.file(videoFile);
+    controller.addListener(_onVideoControllerUpdated);
+    _videoPreviewController = controller;
+
+    try {
+      await controller.initialize();
+      await controller.setLooping(true);
+      if (!mounted || _videoPreviewController != controller) return;
+      setState(() {
+        _isVideoInitializing = false;
+        _selectedVideoDuration ??= controller.value.duration;
+      });
+    } catch (e) {
+      debugPrint('Error initializing selected video preview: $e');
+      if (!mounted || _videoPreviewController != controller) return;
+      setState(() {
+        _isVideoInitializing = false;
+      });
+    }
+  }
+
   bool get _canOpenPreview =>
-      _captionController.text.trim().isNotEmpty && _selectedImages.isNotEmpty;
+      _captionController.text.trim().isNotEmpty &&
+      (_selectedImages.isNotEmpty || _selectedVideo != null);
 
   Future<void> _onTapPreview() async {
     if (_captionController.text.trim().isEmpty) {
       showToast(message: 'Please enter a caption');
       return;
     }
-    if (_selectedImages.isEmpty) {
-      showToast(message: 'Please select at least one image');
+    if (_selectedImages.isEmpty && _selectedVideo == null) {
+      showToast(message: 'Please select an image or video');
       return;
     }
     final result = await navigationPush(
@@ -176,6 +161,8 @@ class _CreatePostState extends State<CreatePost>
       PreviewPost(
         caption: _captionController.text.trim(),
         selectedImages: _selectedImages,
+        selectedVideo: _selectedVideo,
+        category: _selectedCategory,
       ),
     );
     if (result != null && mounted) {
@@ -191,9 +178,14 @@ class _CreatePostState extends State<CreatePost>
       showToast(message: 'Please enter a caption');
       return;
     }
-    if (_selectedImages.isEmpty) {
-      showToast(message: 'Please select at least one image');
+    if (_selectedImages.isEmpty && _selectedVideo == null) {
+      showToast(message: 'Please select an image or video');
       return;
+    }
+
+    if (_selectedVideo != null &&
+        _videoPreviewController?.value.isPlaying == true) {
+      await _videoPreviewController?.pause();
     }
 
     setState(() => _isLoading = true);
@@ -201,7 +193,8 @@ class _CreatePostState extends State<CreatePost>
     try {
       final response = await _apiService.createSocialPost(
         description: caption,
-        images: _selectedImages,
+        images: _selectedVideo != null ? const [] : _selectedImages,
+        videoFile: _selectedVideo,
         category: _selectedCategory,
       );
 
@@ -213,6 +206,7 @@ class _CreatePostState extends State<CreatePost>
         context,
         listen: false,
       ).loadUserDataSilently(force: true);
+      DashboardState.triggerRefresh();
 
       Navigator.of(context).pop(response);
     } catch (e) {
@@ -228,6 +222,17 @@ class _CreatePostState extends State<CreatePost>
     }
   }
 
+  Future<void> _pickMedia() async {
+    final mediaType = await ImagePickerService.showMediaTypeDialog(context);
+    if (!mounted || mediaType == null) return;
+
+    if (mediaType == 'image') {
+      await _pickImages();
+    } else if (mediaType == 'video') {
+      await _pickVideo();
+    }
+  }
+
   Future<void> _pickImages() async {
     try {
       final int remaining = maxImages - _selectedImages.length;
@@ -240,7 +245,13 @@ class _CreatePostState extends State<CreatePost>
       );
 
       if (pickedFiles != null && pickedFiles.isNotEmpty && mounted) {
+        _disposeVideoPreviewController();
         setState(() {
+          _selectedVideo = null;
+          _sourceVideo = null;
+          _videoTrimStartMs = null;
+          _videoTrimEndMs = null;
+          _selectedVideoDuration = null;
           _selectedImages.addAll(pickedFiles);
           if (_selectedImages.length > maxImages) {
             _selectedImages = _selectedImages.sublist(0, maxImages);
@@ -251,6 +262,89 @@ class _CreatePostState extends State<CreatePost>
     } catch (e) {
       showToast(message: 'Error picking images: ${e.toString()}');
     }
+  }
+
+  Future<void> _applyVideoEditResult(VideoTrimResult result) async {
+    setState(() {
+      _selectedImages.clear();
+      _selectedPreviewIndex = 0;
+      _selectedVideo = result.trimmedFile;
+      _sourceVideo = result.sourceFile;
+      _videoTrimStartMs = result.startMs;
+      _videoTrimEndMs = result.endMs;
+      _selectedVideoDuration = result.trimmedDuration;
+    });
+    await _initializeVideoPreview(result.trimmedFile);
+  }
+
+  Future<void> _pickVideo() async {
+    try {
+      if (_videoPreviewController?.value.isPlaying == true) {
+        await _videoPreviewController?.pause();
+      }
+      if (!mounted) return;
+
+      final pickedVideo = await CreateMediaHelpers.pickVideo(context);
+      if (pickedVideo == null || !mounted) return;
+
+      final editResult = await Navigator.push<VideoTrimResult>(
+        context,
+        MaterialPageRoute(
+          builder: (_) => EditFlickVideoScreen(videoFile: pickedVideo),
+        ),
+      );
+      if (editResult != null && mounted) {
+        await _applyVideoEditResult(editResult);
+      }
+    } catch (e) {
+      showToast(message: 'Error picking video: ${e.toString()}');
+    }
+  }
+
+  Future<void> _openEditVideoScreen() async {
+    final targetVideo = _selectedVideo;
+    if (targetVideo == null) return;
+
+    if (_videoPreviewController?.value.isPlaying == true) {
+      await _videoPreviewController?.pause();
+    }
+    if (!mounted) return;
+
+    final editResult = await Navigator.push<VideoTrimResult>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => EditFlickVideoScreen(
+          videoFile: targetVideo,
+          sourceVideoFile: _sourceVideo ?? targetVideo,
+          initialStartMs: _videoTrimStartMs,
+          initialEndMs: _videoTrimEndMs,
+        ),
+      ),
+    );
+    if (editResult != null && mounted) {
+      await _applyVideoEditResult(editResult);
+    }
+  }
+
+  void _removeVideo() {
+    _disposeVideoPreviewController();
+    setState(() {
+      _selectedVideo = null;
+      _sourceVideo = null;
+      _videoTrimStartMs = null;
+      _videoTrimEndMs = null;
+      _selectedVideoDuration = null;
+      _isVideoInitializing = false;
+    });
+  }
+
+  void _onTapEditVideo() {
+    CreateMediaHelpers.showEditVideoBottomSheet(
+      context,
+      onEditVideo: _openEditVideoScreen,
+      onReplace: _pickVideo,
+      onRemove: _removeVideo,
+    );
   }
 
   Future<void> _openPreviewCropScreen([int startIndex = 0]) async {
@@ -454,7 +548,6 @@ class _CreatePostState extends State<CreatePost>
   @override
   Widget build(BuildContext context) {
     final txt = AppTextColors.of(context);
-    final isDarkMode = Theme.of(context).brightness == Brightness.dark;
     return Scaffold(
       backgroundColor: Theme.of(context).colorScheme.background,
       appBar: CommonAppBar(
@@ -485,108 +578,48 @@ class _CreatePostState extends State<CreatePost>
                 ),
               ),
               SizedBox(height: 12.h),
-              _selectedImages.isEmpty
+              _selectedVideo != null
+                  ? SelectedVideoPreviewCard(
+                      controller: _videoPreviewController,
+                      isInitializing: _isVideoInitializing,
+                      duration: _selectedVideoDuration,
+                      onEditTap: _onTapEditVideo,
+                    )
+                  : _selectedImages.isEmpty
                   ? _buildEmptyImagePicker(context)
                   : _buildSelectedImagesPreview(context),
               const SizedBox(height: 20),
-              Text(
-                AppLocalizations.of(context)!.caption,
-                style: CustomTextStyles.lblPrimaryText(context),
-              ),
-              const SizedBox(height: 10),
-              _buildTextField(
+              CreateCaptionSection(
                 controller: _captionController,
                 focusNode: _captionFocusNode,
-                autofocus: false,
-                hint: AppLocalizations.of(context)!.whatsonyourmind,
-                maxLines: 7,
-                maxLength: 1000,
-                keyboardType: TextInputType.multiline,
-                isReadOnly: false,
-              ),
-              const SizedBox(height: 10),
-              SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                physics: const BouncingScrollPhysics(),
-                child: Row(
-                  children: _suggestedHashtags
-                      .map((tag) => _buildHashtags(hashtags: tag))
-                      .toList(),
-                ),
               ),
               const SizedBox(height: 20),
-              Text(
-                AppLocalizations.of(context)!.category,
-                style: CustomTextStyles.lblPrimaryText(context),
+              CreateCategorySection(
+                categories: _categories,
+                selectedCategory: _selectedCategory,
+                onCategoryChanged: (category) {
+                  setState(() {
+                    _selectedCategory = category;
+                  });
+                },
               ),
-              const SizedBox(height: 10),
-              _buildCategoryField(),
               const SizedBox(height: 20),
             ],
           ),
         ),
       ),
-      bottomNavigationBar: BottomAppBar(
-        padding: const EdgeInsets.only(bottom: 20, left: 16, right: 16),
-        height: 70.h,
-        color: Theme.of(context).colorScheme.background,
-        child: Row(
-          children: [
-            Expanded(
-              child: GestureDetector(
-                onTap: _isLoading ? null : _onTapPreview,
-                child: Container(
-                  padding: const EdgeInsets.only(left: 15, top: 12),
-                  height: 50,
-                  color: Colors.transparent,
-                  child: Text(
-                    AppLocalizations.of(context)!.preview,
-                    style: AppTextStyles.bodyText.copyWith(
-                      color: _canOpenPreview && !_isLoading
-                          ? Theme.of(context).colorScheme.onPrimary
-                          : Theme.of(
-                              context,
-                            ).colorScheme.onPrimary.withOpacity(0.4),
-                      fontWeight: FontWeight.w500,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-            Expanded(
-              child: GestureDetector(
-                onTap: _isLoading ? null : _publishPost,
-                child: Container(
-                  height: 50,
-                  decoration: BoxDecoration(
-                    color: _isLoading
-                        ? AppColors.primaryColor.withOpacity(0.6)
-                        : AppColors.primaryColor,
-                    borderRadius: AppRadius.buttonRadius,
-                  ),
-                  child: Center(
-                    child: _isLoading
-                        ? Loader(color: Colors.white)
-                        : Text(
-                            AppLocalizations.of(context)!.publishpoll,
-                            style: AppTextStyles.bodyText.copyWith(
-                              color: Colors.white,
-                              fontWeight: FontWeight.w500,
-                            ),
-                          ),
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ),
+      bottomNavigationBar: CreateBottomActionBar(
+        canOpenPreview: _canOpenPreview,
+        isLoading: _isLoading,
+        onPreviewTap: _onTapPreview,
+        onPublishTap: _publishPost,
       ),
     );
   }
 
   Widget _buildEmptyImagePicker(BuildContext context) {
     return GestureDetector(
-      onTap: _pickImages,
+      onTap: _pickMedia,
       child: SizedBox(
         width: double.infinity,
         height: 180.h,
@@ -780,351 +813,6 @@ class _CreatePostState extends State<CreatePost>
           ),
         ),
       ],
-    );
-  }
-
-  Widget _buildTextField({
-    required TextEditingController controller,
-    required String hint,
-    required bool isReadOnly,
-    FocusNode? focusNode,
-    bool autofocus = false,
-    TextInputType keyboardType = TextInputType.text,
-    String errorText = '',
-    int? maxLines = 1,
-    int? maxLength,
-    List<TextInputFormatter>? inputFormatters,
-    bool showFocusBorder = true,
-  }) {
-    final isDarkMode = Theme.of(context).brightness == Brightness.dark;
-    final effectiveShowFocusBorder =
-        showFocusBorder && (!isReadOnly || controller.text.trim().isEmpty);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        SizedBox(
-          height: maxLines == 1 ? 48 : null,
-          child: TextField(
-            readOnly: isReadOnly,
-            autofocus: autofocus,
-            focusNode: focusNode,
-            controller: controller,
-            keyboardType: keyboardType,
-            maxLines: maxLines,
-            minLines: 3,
-            maxLength: maxLength,
-            inputFormatters: inputFormatters,
-            style: AppTextStyles.subText.copyWith(
-              fontSize: 15,
-              color: Theme.of(context).colorScheme.onBackground,
-              fontWeight: FontWeight.w400,
-            ),
-            buildCounter: maxLength != null
-                ? (
-                    context, {
-                    required currentLength,
-                    required isFocused,
-                    required maxLength,
-                  }) {
-                    return Align(
-                      alignment: Alignment.centerRight,
-                      child: Text(
-                        '$currentLength/$maxLength',
-                        style: AppTextStyles.subText.copyWith(
-                          fontSize: 12,
-                          color: const Color(0XFF898989),
-                          fontWeight: FontWeight.w400,
-                        ),
-                      ),
-                    );
-                  }
-                : null,
-            decoration: InputDecoration(
-              hintText: hint,
-              hintStyle: AppTextStyles.subText.copyWith(
-                fontSize: 14,
-                color: const Color(0XFF898989),
-                fontWeight: FontWeight.w400,
-              ),
-              contentPadding: const EdgeInsets.all(12),
-              enabledBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(AppRadius.card),
-                borderSide: BorderSide(
-                  color: errorText.isNotEmpty
-                      ? Theme.of(context).colorScheme.error
-                      : Theme.of(context).colorScheme.outline,
-                  width: 1.5,
-                ),
-              ),
-              focusedBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(
-                  effectiveShowFocusBorder ? 12 : AppRadius.card,
-                ),
-                borderSide: BorderSide(
-                  color: errorText.isNotEmpty
-                      ? Theme.of(context).colorScheme.error
-                      : (!effectiveShowFocusBorder
-                            ? Theme.of(context).colorScheme.outline
-                            : (isDarkMode
-                                  ? Colors.white.withValues(alpha: 0.3)
-                                  : Theme.of(context).colorScheme.primary)),
-                  width: !effectiveShowFocusBorder ? 1.5 : 1,
-                ),
-              ),
-            ),
-          ),
-        ),
-        if (errorText.isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.only(top: 4, left: 4),
-            child: Text(
-              errorText,
-              style: TextStyle(
-                color: Theme.of(context).colorScheme.error,
-                fontSize: 12,
-              ),
-            ),
-          ),
-      ],
-    );
-  }
-
-  bool _isHashtagInCaption(String tag) {
-    final pattern = RegExp(
-      r'(?:^|\s)#' + RegExp.escape(tag) + r'(?:\s|$)',
-      caseSensitive: false,
-    );
-    return pattern.hasMatch(_captionController.text);
-  }
-
-  void _onHashtagTapped(String tag) {
-    final cleanTag = tag.replaceAll('#', '').trim();
-    if (cleanTag.isEmpty) return;
-
-    final String hashtag = '#$cleanTag';
-    final String currentText = _captionController.text;
-
-    if (_isHashtagInCaption(cleanTag)) {
-      final String newText = _removeHashtag(currentText, cleanTag);
-      _captionController.value = TextEditingValue(
-        text: newText,
-        selection: TextSelection.collapsed(offset: newText.length),
-      );
-    } else {
-      String newText;
-      if (currentText.trim().isEmpty) {
-        newText = hashtag;
-      } else {
-        final trimmed = currentText.trimRight();
-        final bool endsWithHashtag = RegExp(
-          r'#[a-zA-Z0-9_]+$',
-        ).hasMatch(trimmed);
-        if (endsWithHashtag) {
-          newText = '$trimmed $hashtag';
-        } else {
-          newText = '$trimmed\n$hashtag';
-        }
-      }
-
-      if (newText.length > 1000) {
-        showToast(message: 'Caption cannot exceed 1000 characters');
-        return;
-      }
-
-      _captionController.value = TextEditingValue(
-        text: newText,
-        selection: TextSelection.collapsed(offset: newText.length),
-      );
-    }
-  }
-
-  String _removeHashtag(String text, String tag) {
-    final escaped = RegExp.escape(tag);
-
-    // 1. Preceded and followed by space: " #tag " -> " "
-    final midPattern = RegExp(' #$escaped ', caseSensitive: false);
-    if (midPattern.hasMatch(text)) {
-      return text.replaceFirst(midPattern, ' ');
-    }
-    // 2. Start of line or preceded by newline, and followed by space: "\n#tag " -> "\n"
-    final startOfLineWithNext = RegExp(
-      r'(^|\n)#' + escaped + ' ',
-      caseSensitive: false,
-    );
-    if (startOfLineWithNext.hasMatch(text)) {
-      return text.replaceFirstMapped(
-        startOfLineWithNext,
-        (m) => m.group(1) ?? '',
-      );
-    }
-    // 3. Preceded by space at end of line or string: " #tag" -> ""
-    final endOfLinePattern = RegExp(
-      r' #' + escaped + r'(?=\n|$)',
-      caseSensitive: false,
-    );
-    if (endOfLinePattern.hasMatch(text)) {
-      return text.replaceFirst(endOfLinePattern, '');
-    }
-    // 4. Alone on a new line: "\n#tag" -> ""
-    final aloneOnNewLine = RegExp(
-      r'\n#' + escaped + r'(?=\n|$)',
-      caseSensitive: false,
-    );
-    if (aloneOnNewLine.hasMatch(text)) {
-      return text.replaceFirst(aloneOnNewLine, '');
-    }
-    // 5. Alone at the start of string: "^#tag" -> ""
-    final aloneAtStart = RegExp(
-      r'^#' + escaped + r'(?:\n|$)',
-      caseSensitive: false,
-    );
-    if (aloneAtStart.hasMatch(text)) {
-      return text.replaceFirst(aloneAtStart, '');
-    }
-    return text
-        .replaceAll(
-          RegExp(r'#' + escaped + r'(?=\s|$)', caseSensitive: false),
-          '',
-        )
-        .trimRight();
-  }
-
-  Widget _buildHashtags({required String hashtags}) {
-    final cleanTag = hashtags.replaceAll('#', '').trim();
-    final isSelected = _isHashtagInCaption(cleanTag);
-
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: () => _onHashtagTapped(cleanTag),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 180),
-        margin: const EdgeInsets.only(right: 8),
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-        decoration: BoxDecoration(
-          color: isSelected
-              ? Theme.of(context).colorScheme.primary
-              : Theme.of(context).colorScheme.onPrimary.withOpacity(0.1),
-          borderRadius: BorderRadius.circular(10),
-        ),
-        child: Text(
-          '#$cleanTag',
-          style: AppTextStyles.bodyText.copyWith(
-            color: isSelected
-                ? Colors.white
-                : Theme.of(context).colorScheme.primary,
-            fontSize: 13.5,
-            fontWeight: FontWeight.w500,
-          ),
-        ),
-      ),
-    );
-  }
-
-  // ── Category Selector Field ──────────────────────────────────────────────────
-
-  Widget _buildCategoryField() {
-    final txt = AppTextColors.of(context);
-    final isDarkMode = Theme.of(context).brightness == Brightness.dark;
-
-    final midpoint = (_categories.length / 2).ceil();
-    final firstLayer = _categories.sublist(0, midpoint);
-    final secondLayer = _categories.sublist(midpoint);
-
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(10),
-      decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.background,
-        borderRadius: BorderRadius.circular(AppRadius.card),
-        border: Border.all(
-          color: isDarkMode ? const Color(0xFF222222) : const Color(0xFFDDDDDD),
-          width: isDarkMode ? 1.3 : 1,
-        ),
-      ),
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        physics: const BouncingScrollPhysics(),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: firstLayer
-                  .map((cat) => _buildCategoryChip(cat, txt, isDarkMode))
-                  .toList(),
-            ),
-            SizedBox(height: 8.h),
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: secondLayer
-                  .map((cat) => _buildCategoryChip(cat, txt, isDarkMode))
-                  .toList(),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildCategoryChip(
-    Map<String, dynamic> cat,
-    AppTextColors txt,
-    bool isDarkMode,
-  ) {
-    final isSelected = _selectedCategory == cat['name'];
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: () {
-        setState(() {
-          if (_selectedCategory == cat['name']) {
-            _selectedCategory = null;
-          } else {
-            _selectedCategory = cat['name'] as String;
-          }
-        });
-      },
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 200),
-        margin: const EdgeInsets.only(right: 10),
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-        decoration: BoxDecoration(
-          color: isSelected ? AppColors.primaryColor : Colors.transparent,
-          border: Border.all(
-            color: isSelected
-                ? AppColors.primaryColor
-                : (isDarkMode
-                      ? Colors.white.withOpacity(0.12)
-                      : const Color(0xFFDDDDDD)),
-            width: 1,
-          ),
-          borderRadius: BorderRadius.circular(AppRadius.button),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Image.asset(
-              cat['image'] as String,
-              width: 18,
-              height: 18,
-              color: isSelected
-                  ? Colors.white
-                  : Theme.of(context).colorScheme.onBackground.withOpacity(0.8),
-            ),
-            SizedBox(width: 6.w),
-            Text(
-              cat['name'] as String,
-              style: AppTextStyles.bodyText.copyWith(
-                color: isSelected
-                    ? Colors.white
-                    : Theme.of(context).colorScheme.onBackground,
-                fontSize: 12.7,
-                fontWeight: FontWeight.w400,
-              ),
-            ),
-          ],
-        ),
-      ),
     );
   }
 }

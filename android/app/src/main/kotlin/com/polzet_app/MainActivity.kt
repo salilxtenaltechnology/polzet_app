@@ -11,6 +11,8 @@ import io.flutter.plugin.common.MethodChannel
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.os.Handler
+import android.os.Looper
 import androidx.core.app.Person
 import androidx.core.content.pm.ShortcutInfoCompat
 import androidx.core.content.pm.ShortcutManagerCompat
@@ -19,6 +21,7 @@ import java.io.File
 
 class MainActivity: FlutterFragmentActivity() {
     private val CHANNEL = "com.polzet_app/shortcuts"
+    private val VIDEO_EDITOR_CHANNEL = "com.polzet_app/video_editor"
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -48,6 +51,61 @@ class MainActivity: FlutterFragmentActivity() {
                 } else {
                     result.error("INVALID_ARGUMENTS", "shortcutId and displayName are required", null)
                 }
+            } else {
+                result.notImplemented()
+            }
+        }
+
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, VIDEO_EDITOR_CHANNEL).setMethodCallHandler { call, result ->
+            if (call.method == "extractVideoThumbnail") {
+                val inputPath = call.argument<String>("inputPath")
+                if (inputPath.isNullOrEmpty()) {
+                    result.error("INVALID_ARGUMENTS", "inputPath is required", null)
+                    return@setMethodCallHandler
+                }
+                Thread {
+                    val bytes = VideoCropTranscoder.extractThumbnail(inputPath)
+                    Handler(Looper.getMainLooper()).post {
+                        result.success(bytes)
+                    }
+                }.start()
+            } else if (call.method == "rotateVideo" || call.method == "processVideo") {
+                val inputPath = call.argument<String>("inputPath")
+                val outputPath = call.argument<String>("outputPath")
+                val degrees = call.argument<Int>("degrees") ?: 0
+                val aspectRatio = (call.argument<Any>("aspectRatio") as? Number)?.toDouble()
+                val rawMatrix = call.argument<List<Any>>("colorMatrix")
+                val colorMatrix = rawMatrix?.mapNotNull { (it as? Number)?.toFloat() }?.toFloatArray()
+
+                if (inputPath.isNullOrEmpty() || outputPath.isNullOrEmpty()) {
+                    result.error("INVALID_ARGUMENTS", "inputPath and outputPath are required", null)
+                    return@setMethodCallHandler
+                }
+
+                Thread {
+                    try {
+                        val hasCrop = aspectRatio != null && aspectRatio > 0.0
+                        val hasColor = colorMatrix != null && colorMatrix.size == 20
+                        val processedPath = if (hasCrop || hasColor) {
+                            VideoCropTranscoder.cropAndRotate(
+                                inputPath,
+                                outputPath,
+                                degrees,
+                                aspectRatio ?: -1.0,
+                                colorMatrix
+                            )
+                        } else {
+                            VideoCropTranscoder.rotateLossless(inputPath, outputPath, degrees)
+                        }
+                        Handler(Looper.getMainLooper()).post {
+                            result.success(processedPath)
+                        }
+                    } catch (e: Exception) {
+                        Handler(Looper.getMainLooper()).post {
+                            result.error("PROCESS_ERROR", e.message, null)
+                        }
+                    }
+                }.start()
             } else {
                 result.notImplemented()
             }

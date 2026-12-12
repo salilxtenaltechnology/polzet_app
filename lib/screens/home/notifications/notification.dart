@@ -4,31 +4,33 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:shared_preferences/shared_preferences.dart';
+
 import '../../../../widgets/connection/no_internet_screen.dart';
 import '../../../../provider/connection_provider.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
-import 'package:polzet_app/gen/assets.gen.dart';
 import 'package:provider/provider.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../../api/app_api.dart';
+import '../../../api/api_config.dart';
 import '../../../api/api_service.dart';
 import '../../../../data/token/shared_preferences.dart';
 import '../../../../provider/user_provider.dart';
-import '../../../../provider/private_chat_provider.dart';
-import '../../../../provider/group_chat_provider.dart';
+import '../../../provider/chat/group_chat_provider.dart';
+import '../../../provider/chat/private_chat_provider.dart';
+import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/app_icons.dart';
 import '../../../core/constants/app_radius.dart';
 import '../../../core/themes/app_text_colors.dart';
 import '../../../core/themes/app_text_styles.dart';
+import '../../../gen/assets.gen.dart';
 import '../../../languages/l10n/generated/app_localizations.dart';
 import '../../../mixin/utility_mixins.dart';
 import '../../../models/notifications/notification_model.dart';
-import 'package:polzet_app/api/api_config.dart';
-import 'package:polzet_app/models/posts/single_post_model.dart';
+import '../../../models/posts/single_post_model.dart';
 import '../../../models/request/incoming_request.dart';
 import '../../../widgets/appbar/common_appbar.dart';
 import '../../../widgets/button/request/friend_request_button.dart';
@@ -561,7 +563,7 @@ class NotificationState extends State<Notifications>
       if (response.statusCode == 200 &&
           responseData is Map &&
           responseData['status'] == 'success') {
-        showToast(message: 'Friend request accepted successfully!');
+        showToast(message: 'Friend request accepted!');
         setState(() {
           incoming.removeWhere(
             (request) => request['id'].toString() == requestId.toString(),
@@ -647,11 +649,27 @@ class NotificationState extends State<Notifications>
         }
         return 'commented on your poll';
       case 'COMMENT_GROUP':
+        final msg = notification.message;
+        if (msg != null && msg.isNotEmpty) {
+          return msg;
+        }
         return '${notification.actor.username} commented on your poll';
       case 'VOTE':
         return 'voted on your poll';
+      case 'VOTE_GROUP':
+        final msg = notification.message;
+        if (msg != null && msg.isNotEmpty) {
+          return msg;
+        }
+        return '${notification.actor.username} voted on your poll';
       case 'SHARE':
         return 'shared your poll';
+      case 'SHARE_GROUP':
+        final msg = notification.message;
+        if (msg != null && msg.isNotEmpty) {
+          return msg;
+        }
+        return '${notification.actor.username} shared your poll';
       case 'FRIEND_REQUEST':
         return 'sent you a chase request';
       case 'NEW_GROUP_ADDED':
@@ -661,7 +679,8 @@ class NotificationState extends State<Notifications>
         final groupName = notification.meta?.groupName ?? 'the group';
         return 'promoted you to admin of the group $groupName.';
       case 'GROUP_JOIN_REQUEST':
-        final msg = notification.message ??
+        final msg =
+            notification.message ??
             notification.meta?.body ??
             notification.meta?.messagePreview ??
             '';
@@ -682,7 +701,7 @@ class NotificationState extends State<Notifications>
         return 'sent you a new message';
       case 'NEW_POST':
         return 'added new poll';
-      case 'POLL_INSPIRED' :
+      case 'POLL_INSPIRED':
         return 'created a poll inspired by your post';
       default:
         return 'sent you a notification';
@@ -739,6 +758,7 @@ class NotificationState extends State<Notifications>
       case 'GROUP_JOIN_REQUEST':
         return const Color(0xFF7569D6);
       case 'SHARE':
+      case 'SHARE_GROUP':
         return const Color(0xFF4A90E2);
       case 'NEW_MESSAGE':
         return const Color(0xFF10B981);
@@ -889,12 +909,18 @@ class NotificationState extends State<Notifications>
                       }
 
                       if ((snapshot.hasError || errorMessage != null) &&
-                          _lastNotifications.isEmpty) {
+                          _lastNotifications
+                              .where(
+                                (n) => n.type.toUpperCase() != 'TOTAL_VOTES',
+                              )
+                              .isEmpty) {
                         return _buildErrorWidget();
                       }
 
                       if (snapshot.hasData) {
-                        final notifications = snapshot.data!;
+                        final notifications = snapshot.data!
+                            .where((n) => n.type.toUpperCase() != 'TOTAL_VOTES')
+                            .toList();
                         WidgetsBinding.instance.addPostFrameCallback((_) {
                           _checkAutoLoadMore();
                         });
@@ -1096,14 +1122,22 @@ class NotificationState extends State<Notifications>
 
                       if ((snapshot.hasError || errorMessage != null) &&
                           _lastNotifications
-                              .where((n) => n.type == 'VOTE')
+                              .where(
+                                (n) =>
+                                    n.type.toUpperCase() == 'VOTE' ||
+                                    n.type.toUpperCase() == 'TOTAL_VOTES',
+                              )
                               .isEmpty) {
                         return _buildErrorWidget();
                       }
 
                       if (snapshot.hasData) {
                         final voteNotifications = snapshot.data!
-                            .where((n) => n.type == 'VOTE')
+                            .where(
+                              (n) =>
+                                  n.type.toUpperCase() == 'VOTE' ||
+                                  n.type.toUpperCase() == 'TOTAL_VOTES',
+                            )
                             .toList();
                         WidgetsBinding.instance.addPostFrameCallback((_) {
                           _checkAutoLoadMore();
@@ -1264,8 +1298,10 @@ class NotificationState extends State<Notifications>
                                       ],
                                     ),
                                   ),
-                                // Use the rich PollVoteNotificationTile for VOTE
-                                if (notification.type.toUpperCase() == 'VOTE')
+                                // Use the rich PollVoteNotificationTile for VOTE and TOTAL_VOTES
+                                if (notification.type.toUpperCase() == 'VOTE' ||
+                                    notification.type.toUpperCase() ==
+                                        'TOTAL_VOTES')
                                   Dismissible(
                                     key: Key(notification.id),
                                     direction: DismissDirection.endToStart,
@@ -1550,6 +1586,116 @@ class NotificationState extends State<Notifications>
     );
   }
 
+  String? _resolveAvatarUrl(String? rawUrl) {
+    if (rawUrl == null) return null;
+    final trimmed = rawUrl.trim();
+    if (trimmed.isEmpty || trimmed.toLowerCase() == 'null') {
+      return null;
+    }
+    if (trimmed.startsWith('http') || trimmed.startsWith('data:image')) {
+      return trimmed;
+    }
+    if (trimmed.startsWith('/')) {
+      return '${ApiConfig.baseUrlImage}$trimmed';
+    }
+    return '${ApiConfig.baseUrlImage}/$trimmed';
+  }
+
+  Widget _buildActorAvatarCircle(
+    String? rawAvatarUrl, {
+    required double radius,
+  }) {
+    final diameter = radius * 2;
+    final avatarUrl = _resolveAvatarUrl(rawAvatarUrl);
+    final bytes = (avatarUrl != null && avatarUrl.isNotEmpty)
+        ? getUserImage(avatarUrl)
+        : null;
+
+    Widget avatarContent;
+    if (bytes != null) {
+      avatarContent = Image.memory(
+        bytes,
+        width: diameter,
+        height: diameter,
+        fit: BoxFit.cover,
+        errorBuilder: (_, __, ___) => Image.asset(
+          Assets.images.icAvatar.path,
+          width: diameter,
+          height: diameter,
+          fit: BoxFit.cover,
+        ),
+      );
+    } else if (avatarUrl != null && avatarUrl.isNotEmpty) {
+      avatarContent = Image.network(
+        avatarUrl,
+        width: diameter,
+        height: diameter,
+        fit: BoxFit.cover,
+        errorBuilder: (_, __, ___) => Image.asset(
+          Assets.images.icAvatar.path,
+          width: diameter,
+          height: diameter,
+          fit: BoxFit.cover,
+        ),
+      );
+    } else {
+      avatarContent = Image.asset(
+        Assets.images.icAvatar.path,
+        width: diameter,
+        height: diameter,
+        fit: BoxFit.cover,
+      );
+    }
+
+    return ClipOval(
+      child: SizedBox(width: diameter, height: diameter, child: avatarContent),
+    );
+  }
+
+  Widget _buildStackedGroupAvatars(NotificationItem notification) {
+    final borderColor = Theme.of(context).scaffoldBackgroundColor;
+    final List<String?> avatarUrls = notification.actors
+        .take(2)
+        .map((a) => a.avatarUrl)
+        .toList();
+
+    if (avatarUrls.length < 2) {
+      final senderProfile = _resolveAvatarUrl(notification.meta?.senderProfile);
+      if (avatarUrls.isEmpty) {
+        avatarUrls.add(senderProfile);
+        avatarUrls.add(notification.actor.avatarUrl);
+      } else {
+        avatarUrls.add(notification.actor.avatarUrl ?? senderProfile);
+      }
+    }
+
+    return SizedBox(
+      width: 35.w,
+      height: 38.w,
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          Positioned(
+            top: 0,
+            left: 0,
+            child: _buildActorAvatarCircle(avatarUrls[0], radius: 14.w),
+          ),
+          Positioned(
+            bottom: 0,
+            right: 0,
+            child: Container(
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                border: Border.all(color: borderColor, width: 1.5),
+              ),
+              child: _buildActorAvatarCircle(avatarUrls[1], radius: 14.w),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildNotificationTile({
     required NotificationItem notification,
     required dynamic post,
@@ -1558,6 +1704,21 @@ class NotificationState extends State<Notifications>
   }) {
     final txt = AppTextColors.of(context);
     final isFriendRequest = notification.type.toUpperCase() == 'FRIEND_REQUEST';
+    final notifType = notification.type.toUpperCase();
+    final followStatus = notification.actor.followStatus?.trim().toLowerCase();
+    final isFollowType = notifType == 'FOLLOW';
+    final isFollower =
+        isFollowType &&
+        (followStatus == 'followers' ||
+            followStatus == 'follower' ||
+            followStatus == 'chase');
+    final isFollowing =
+        isFollowType &&
+        (followStatus == 'following' || followStatus == 'rechase');
+    final isOtherMessageAction =
+        notifType == 'NEW_GROUP_ADDED' ||
+        notifType == 'NEW_MESSAGE' ||
+        notifType == 'GROUP_ADMIN_PROMOTE';
     final avatarBytes =
         (notification.actor.avatarUrl != null &&
             notification.actor.avatarUrl!.isNotEmpty)
@@ -1705,7 +1866,10 @@ class NotificationState extends State<Notifications>
               debugPrint('$targetUsername $targetPostId');
               navigationPush(
                 context,
-                SinglePostDetails(username: targetUsername, postId: targetPostId),
+                SinglePostDetails(
+                  username: targetUsername,
+                  postId: targetPostId,
+                ),
               );
             }
             return;
@@ -1803,6 +1967,13 @@ class NotificationState extends State<Notifications>
                               color: Theme.of(context).colorScheme.onPrimary,
                             ),
                           )
+                        : (notification.type.toUpperCase() == 'LIKE_GROUP' ||
+                              notification.type.toUpperCase() ==
+                                  'COMMENT_GROUP' ||
+                              notification.type.toUpperCase() ==
+                                  'SHARE_GROUP' ||
+                              notification.type.toUpperCase() == 'VOTE_GROUP')
+                        ? _buildStackedGroupAvatars(notification)
                         : (avatarBytes != null)
                         ? CircleAvatar(
                             backgroundImage: MemoryImage(avatarBytes),
@@ -1837,7 +2008,7 @@ class NotificationState extends State<Notifications>
                       Positioned(
                         bottom: -3.h,
                         right: -4.w,
-                        child: AppIcons.like(),
+                        child: AppIcons.like(size: 13.sp),
                       ),
                     if (notification.type.toUpperCase() == 'COMMENT' ||
                         notification.type.toUpperCase() == 'COMMENT_GROUP' ||
@@ -1846,16 +2017,18 @@ class NotificationState extends State<Notifications>
                       Positioned(
                         bottom: -3.h,
                         right: -4.w,
-                        child: AppIcons.icCommnet(),
+                        child: AppIcons.icCommnet(size: 13.sp),
                       ),
                     if (showVoteIcon &&
-                        notification.type.toUpperCase() == 'VOTE')
+                        (notification.type.toUpperCase() == 'VOTE' ||
+                            notification.type.toUpperCase() == 'VOTE_GROUP'))
                       Positioned(
                         bottom: -1.h,
                         right: -2.w,
                         child: AppIcons.icVote(),
                       ),
-                    if (notification.type.toUpperCase() == 'SHARE')
+                    if (notification.type.toUpperCase() == 'SHARE' ||
+                        notification.type.toUpperCase() == 'SHARE_GROUP')
                       Positioned(
                         bottom: -3.h,
                         right: -4.w,
@@ -1893,7 +2066,11 @@ class NotificationState extends State<Notifications>
                           if (notification.type.toUpperCase() == 'LIKE_GROUP' ||
                               notification.type.toUpperCase() ==
                                   'COMMENT_GROUP' ||
-                              notification.type.toUpperCase() == 'FOLLOW_GROUP')
+                              notification.type.toUpperCase() ==
+                                  'FOLLOW_GROUP' ||
+                              notification.type.toUpperCase() ==
+                                  'SHARE_GROUP' ||
+                              notification.type.toUpperCase() == 'VOTE_GROUP')
                             TextSpan(
                               text: getNotificationMessage(notification),
                               style: AppTextStyles.bodyText.copyWith(
@@ -1949,16 +2126,39 @@ class NotificationState extends State<Notifications>
 
               if (rightSideImage != null) rightSideImage,
 
-              if (notification.type.toUpperCase() == 'FOLLOW' ||
-                  notification.type.toUpperCase() == 'NEW_GROUP_ADDED' ||
-                  notification.type.toUpperCase() == 'NEW_MESSAGE' ||
-                  notification.type.toUpperCase() == 'GROUP_ADMIN_PROMOTE')
+              if (isFollower)
+                GestureDetector(
+                  onTap: () => _handleChaseBack(notification),
+                  child: Container(
+                    height: 30.h,
+                    constraints: BoxConstraints(minWidth: 80.w),
+                    padding: EdgeInsets.symmetric(horizontal: 6.w),
+                    margin: EdgeInsets.only(left: 5.w),
+                    decoration: BoxDecoration(
+                      color: AppColors.primaryColor,
+                      borderRadius: BorderRadius.circular(AppRadius.button),
+                    ),
+                    child: Center(
+                      child: Text(
+                        AppLocalizations.of(context)?.chaseback ?? 'Chase Back',
+                        style: AppTextStyles.bodyText.copyWith(
+                          color: Colors.white,
+                          fontSize: 12.2,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+
+              if (isFollowing || isOtherMessageAction)
                 GestureDetector(
                   onTap: () {
                     if (!notification.isRead) {
                       _markAsRead(notification);
                     }
-                    final resolvedChatId = notification.meta?.chatId?.toString();
+                    final resolvedChatId = notification.meta?.chatId
+                        ?.toString();
                     if (notification.meta?.groupName != null &&
                         notification.meta!.groupName!.isNotEmpty) {
                       Navigator.push(
@@ -2031,6 +2231,61 @@ class NotificationState extends State<Notifications>
     );
   }
 
+  Future<void> _handleChaseBack(NotificationItem notification) async {
+    if (!notification.isRead) {
+      _markAsRead(notification);
+    }
+    final username = notification.actor.username.trim();
+    if (username.isEmpty) return;
+
+    final previousStatus = notification.actor.followStatus;
+    setState(() {
+      final index = _lastNotifications.indexWhere(
+        (n) => n.id == notification.id,
+      );
+      if (index != -1) {
+        _lastNotifications[index] = notification.copyWith(
+          actor: notification.actor.copyWith(followStatus: 'following'),
+        );
+        _notificationStreamController.add(_lastNotifications);
+      }
+    });
+
+    try {
+      final success = await ApiService().sendFriendRequest(username);
+      if (!success && mounted) {
+        setState(() {
+          final index = _lastNotifications.indexWhere(
+            (n) => n.id == notification.id,
+          );
+          if (index != -1) {
+            _lastNotifications[index] = notification.copyWith(
+              actor: notification.actor.copyWith(followStatus: previousStatus),
+            );
+            _notificationStreamController.add(_lastNotifications);
+          }
+        });
+        showToast(message: 'Failed. Please try again.');
+      }
+    } catch (e) {
+      if (kDebugMode) print('Error sending friend request: $e');
+      if (mounted) {
+        setState(() {
+          final index = _lastNotifications.indexWhere(
+            (n) => n.id == notification.id,
+          );
+          if (index != -1) {
+            _lastNotifications[index] = notification.copyWith(
+              actor: notification.actor.copyWith(followStatus: previousStatus),
+            );
+            _notificationStreamController.add(_lastNotifications);
+          }
+        });
+        showToast(message: 'Failed. Please try again.');
+      }
+    }
+  }
+
   Future<void> _handleFriendRequest({
     required NotificationItem notification,
     required String action,
@@ -2038,7 +2293,8 @@ class NotificationState extends State<Notifications>
     if (!notification.isRead) {
       _markAsRead(notification);
     }
-    final senderId = notification.meta?.senderId?.toString() ??
+    final senderId =
+        notification.meta?.senderId?.toString() ??
         (notification.actor.userId.trim().isNotEmpty
             ? notification.actor.userId.trim()
             : null);

@@ -2264,7 +2264,7 @@ class DashboardState extends State<Dashboard>
                                               style: AppTextStyles.subText
                                                   .copyWith(
                                                     color: Colors.white,
-                                                    fontSize: 13,
+                                                    fontSize: 12.5,
                                                     fontWeight: FontWeight.w500,
                                                   ),
                                             ),

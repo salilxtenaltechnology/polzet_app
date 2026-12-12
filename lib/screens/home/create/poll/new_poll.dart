@@ -3,35 +3,35 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:polzet_app/core/constants/app_radius.dart';
-import 'package:polzet_app/screens/home/new%20poll/type/new_anonymous_poll.dart';
-import 'package:polzet_app/screens/home/new%20poll/type/new_battel_poll.dart';
-import 'package:polzet_app/screens/home/new%20poll/type/new_this_or_that.dart';
-import '../../../core/themes/app_text_colors.dart';
-import '../../../core/themes/app_text_styles.dart';
-import '../../../gen/assets.gen.dart';
-import '../../../languages/l10n/generated/app_localizations.dart';
-import '../../../widgets/appbar/common_appbar.dart';
-import '../../../mixin/utility_mixins.dart';
-import '../../../models/poll/inspired_poll_data.dart';
+import 'package:polzet_app/screens/home/create/poll/type/new_anonymous_poll.dart';
+import 'package:polzet_app/screens/home/create/poll/type/new_battel_poll.dart';
+import 'package:polzet_app/screens/home/create/poll/type/new_this_or_that.dart';
+import '../../../../core/themes/app_text_colors.dart';
+import '../../../../core/themes/app_text_styles.dart';
+import '../../../../gen/assets.gen.dart';
+import '../../../../languages/l10n/generated/app_localizations.dart';
+import '../../../../widgets/appbar/common_appbar.dart';
+import '../../../../mixin/utility_mixins.dart';
+import '../../../../models/poll/inspired_poll_data.dart';
 import 'type/new_hot_take_poll.dart';
 import 'type/new_image_poll.dart';
 import 'type/new_text_poll.dart';
 
-class AddNewPoll extends StatefulWidget {
+class NewPoll extends StatefulWidget {
   final InspiredPollData? inspiredData;
   final String? inspiredPostId;
 
-  const AddNewPoll({
+  const NewPoll({
     super.key,
     this.inspiredData,
     this.inspiredPostId,
   });
 
   @override
-  State<AddNewPoll> createState() => _AddNewPollState();
+  State<NewPoll> createState() => _NewPollState();
 }
 
-class _AddNewPollState extends State<AddNewPoll>
+class _NewPollState extends State<NewPoll>
     with SingleTickerProviderStateMixin, UtilityMixin {
   late final AnimationController _animationController;
 

@@ -2883,7 +2883,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get createpost => 'Create Post';
 
   @override
-  String get sharephotosandthoughts => 'Share photos and thoughts';
+  String get sharephotosandthoughts => 'Share photos, videos and thoughts';
 
   @override
   String get privateconversationsshareddiscussions =>

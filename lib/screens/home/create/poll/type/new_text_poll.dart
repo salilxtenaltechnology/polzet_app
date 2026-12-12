@@ -6,30 +6,31 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:provider/provider.dart';
-import '../../../../core/constants/app_colors.dart';
-import '../../../../provider/user_provider.dart';
+import '../../../../../core/constants/app_colors.dart';
+import '../../../../../provider/user_provider.dart';
 
-import '../../../../api/api_service.dart';
-import '../../../../api/app_api.dart';
-import '../../../../data/token/shared_preferences.dart';
-import '../../../../languages/l10n/generated/app_localizations.dart';
-import '../../../../mixin/utility_mixins.dart';
-import '../../../../widgets/appbar/common_appbar.dart';
-import '../../../../widgets/custom_text_styles.dart';
-import '../../../../widgets/show_toast.dart';
-import '../../../../widgets/loader.dart';
-import '../../../../widgets/text_field/secondry_textfield.dart';
-import '../../../../widgets/banner/ai_generation_limit_banner.dart';
-import '../../../../widgets/button/generate_question_button.dart';
-import '../../../../widgets/button/generate_option_button.dart';
-import '../../../../widgets/button/generate_description_button.dart';
-import '../../../../core/constants/app_radius.dart';
-import '../../../../core/themes/app_text_colors.dart';
-import '../../../../core/themes/app_text_styles.dart';
-import '../../../../models/poll/inspired_poll_data.dart';
-import '../../../../gen/assets.gen.dart';
+import '../../../../../api/api_service.dart';
+import '../../../../../api/app_api.dart';
+import '../../../../../data/token/shared_preferences.dart';
+import '../../../../../languages/l10n/generated/app_localizations.dart';
+import '../../../../../mixin/utility_mixins.dart';
+import '../../../../../widgets/appbar/common_appbar.dart';
+import '../../../../../widgets/custom_text_styles.dart';
+import '../../../../../widgets/show_toast.dart';
+import '../../../../../widgets/loader.dart';
+import '../../../../../widgets/text_field/secondry_textfield.dart';
+import '../../../../../widgets/banner/ai_generation_limit_banner.dart';
+import '../../../../../widgets/button/generate_question_button.dart';
+import '../../../../../widgets/button/generate_option_button.dart';
+import '../../../../../widgets/button/generate_description_button.dart';
+import '../../../../../core/constants/app_radius.dart';
+import '../../../../../core/themes/app_text_colors.dart';
+import '../../../../../core/themes/app_text_styles.dart';
+import '../../../../../models/poll/inspired_poll_data.dart';
+import '../../../../../gen/assets.gen.dart';
 import '../widgets/inspired_poll_card.dart';
 import '../widgets/poll_keyboard_dismiss_wrapper.dart';
+import '../share/share_poll_screen.dart';
 
 class NewTextPoll extends StatefulWidget {
   final String? initialQuestion;
@@ -559,14 +560,42 @@ class _NewThingsPollState extends State<NewTextPoll> with UtilityMixin {
               .trim() ??
           '';
 
+      // Automatically generate hashtags after generating description
+      Map<String, dynamic>? hashtagResponse;
+      try {
+        hashtagResponse = await ApiService().generateHashtags(
+          question: question,
+          description: descriptionText,
+        );
+        debugPrint('generateHashtags response: $hashtagResponse');
+        if (hashtagResponse['remaining'] != null ||
+            hashtagResponse['data']?['remaining'] != null) {
+          _updateAiLimitFromResponse(hashtagResponse);
+        }
+      } catch (e) {
+        debugPrint('generateHashtags error: $e');
+      }
+
       final dynamic rawHashtags =
-          descResponse['hashtags'] ?? descResponse['data']?['hashtags'];
+          hashtagResponse?['hashtags'] ??
+          hashtagResponse?['data']?['hashtags'] ??
+          hashtagResponse?['tags'] ??
+          hashtagResponse?['data']?['tags'] ??
+          descResponse['hashtags'] ??
+          descResponse['data']?['hashtags'];
       List<String> hashtagsList = [];
       if (rawHashtags is List) {
-        hashtagsList = rawHashtags
-            .map((e) => e.toString().trim())
-            .where((e) => e.isNotEmpty)
-            .toList();
+        for (final item in rawHashtags) {
+          if (item is Map) {
+            final val = (item['name'] ?? item['hashtag'] ?? item['tag'])
+                ?.toString()
+                .trim();
+            if (val != null && val.isNotEmpty) hashtagsList.add(val);
+          } else if (item != null) {
+            final val = item.toString().trim();
+            if (val.isNotEmpty) hashtagsList.add(val);
+          }
+        }
       } else if (rawHashtags is String) {
         hashtagsList = rawHashtags
             .split(RegExp(r'[\s,]+'))
@@ -675,11 +704,52 @@ class _NewThingsPollState extends State<NewTextPoll> with UtilityMixin {
         // Clear cached posts so the profile screen updates immediately
         Provider.of<UserProvider>(context, listen: false).clearUserPostsCache();
 
+        final createdQuestion = questionController.text.trim();
+        final createdOptions = List<String>.from(validOptions);
+
+        String? postId;
+        try {
+          final data = response.data;
+          debugPrint('addTextPoll response data: $data');
+          if (data is Map) {
+            final inner = data['data'] is Map
+                ? data['data']
+                : (data['post'] is Map
+                    ? data['post']
+                    : (data['result'] is Map ? data['result'] : data));
+            if (inner is Map) {
+              postId = (inner['id'] ??
+                      inner['uuid'] ??
+                      inner['post_id'] ??
+                      inner['public_id'] ??
+                      data['id'] ??
+                      data['uuid'] ??
+                      data['post_id'])
+                  ?.toString();
+            } else if (data['data'] != null && data['data'] is! List) {
+              postId = data['data'].toString();
+            }
+          }
+        } catch (e) {
+          debugPrint('Error extracting postId: $e');
+        }
+
+        final currentUsername =
+            Provider.of<UserProvider>(context, listen: false).username ?? '';
+
         // Reset form
         _resetForm();
 
-        // Go back to the previous screen
-        Navigator.of(context).pop(true);
+        // Open SharePollScreen with questions and options
+        navigationPushReplacement(
+          context,
+          SharePollScreen(
+            question: createdQuestion,
+            options: createdOptions,
+            postId: postId,
+            username: currentUsername,
+          ),
+        );
       }
     } on DioException catch (e) {
       if (!mounted) return;

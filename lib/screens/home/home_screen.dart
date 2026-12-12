@@ -99,6 +99,9 @@ class HomeScreenState extends State<HomeScreen>
       onPostLinkReceived: (username, postId) {
         _navigateToPostDetail(username, postId);
       },
+      onFlicksLinkReceived: (username, postId) {
+        _navigateToFlicksDetail(username, postId);
+      },
       onProfileLinkReceived: (username) {
         _navigateToProfileDetail(username);
       },
@@ -133,6 +136,19 @@ class HomeScreenState extends State<HomeScreen>
       MaterialPageRoute(
         builder: (context) =>
             SinglePostDetails(username: username, postId: postId),
+      ),
+    );
+  }
+
+  void _navigateToFlicksDetail(String username, String postId) {
+    if (!mounted) return;
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (context) => FullscreenVideoPlayerScreen(
+          initialPostId: postId,
+          initialUsername: username,
+          loadInitialFromPost: true,
+        ),
       ),
     );
   }
@@ -204,7 +220,7 @@ class HomeScreenState extends State<HomeScreen>
             if (!hasShownShowcase && mounted) {
               ShowCaseWidget.of(
                 showcaseContext,
-              ).startShowCase([_addFabShowcaseKey, _insightsShowcaseKey]);
+              ).startShowCase([_addFabShowcaseKey]);
               await prefs.setBool('hasShownShowcase', true);
             }
           });
@@ -337,14 +353,16 @@ class HomeScreenState extends State<HomeScreen>
                                   //   },
                                   //   icon: Icons.feedback,
                                   // ),
-                                  // if (pageIndex == 0)
-                                  //   AppIcons(
-                                  //     onTap: () {
-                                  //       navigationPush(context, const FlowScreen());
-                                  //     },
-                                  //     icon: Icons.person,
-                                  //   ),
-                                  // SizedBox(width: 9.w),
+                                  if (pageIndex == 0)
+                                    AppIcons(
+                                      onTap: () {
+                                        BottomSheetUtils.showAppRatingBottomSheet(
+                                          context: context,
+                                        );
+                                      },
+                                      icon: Icons.star_rate_rounded,
+                                    ),
+                                  SizedBox(width: 9.w),
                                   if (pageIndex == 0)
                                     AppIcons(
                                       onTap: () => navigationPush(
@@ -460,6 +478,10 @@ class HomeScreenState extends State<HomeScreen>
                         index: pageIndex,
                         bottomNavigationKey: bottomNavigationKey,
                         onTap: (i) {
+                          if (i == 3) {
+                            PostVideoPlayer.openReelsFullscreen(context);
+                            return;
+                          }
                           if (i != 2) {
                             if (pageIndex == i) {
                               if (i == 0) {
@@ -476,16 +498,6 @@ class HomeScreenState extends State<HomeScreen>
                         notificationCount: unreadNotificationCount,
                         messageCount: unreadMessageCount,
                         onAddTap: () {
-                          // Navigator.push(
-                          //   context,
-                          //   PageTransition(
-                          //     type: PageTransitionType.topToBottom,
-                          //     duration: const Duration(microseconds: 200),
-                          //     child: const AddNewPoll(),
-                          //   ),
-                          // );
-
-
                            Navigator.push(
                             context,
                             PageTransition(

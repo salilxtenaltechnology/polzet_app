@@ -1,6 +1,7 @@
 // models/single_post/single_post_model.dart
 
 import 'package:polzet_app/api/api_config.dart';
+import 'package:polzet_app/models/posts/homefeed_posts_model.dart';
 
 class SinglePostModel {
   final String id;
@@ -12,6 +13,7 @@ class SinglePostModel {
   final String createdAt;
   final List<SinglePostPoll> polls;
   final List<SinglePostImage> images;
+  final HomeFeedVideo? video;
   final List<SinglePostLike> viewLikes;
   final bool isLiked;
   bool isPolledByCurrentUser;
@@ -36,6 +38,7 @@ class SinglePostModel {
     required this.createdAt,
     required this.polls,
     required this.images,
+    this.video,
     required this.viewLikes,
     required this.isLiked,
     required this.isPolledByCurrentUser,
@@ -98,6 +101,11 @@ class SinglePostModel {
               ?.map((e) => SinglePostImage.fromJson(Map<String, dynamic>.from(e as Map)))
               .toList() ??
           [],
+      video: json['video'] is Map
+          ? HomeFeedVideo.fromJson(
+              Map<String, dynamic>.from(json['video'] as Map),
+            )
+          : null,
       viewLikes:
           (json['view_likes'] as List<dynamic>?)
               ?.map((e) => SinglePostLike.fromJson(Map<String, dynamic>.from(e as Map)))
@@ -153,6 +161,7 @@ class SinglePostModel {
     String? createdAt,
     List<SinglePostPoll>? polls,
     List<SinglePostImage>? images,
+    HomeFeedVideo? video,
     List<SinglePostLike>? viewLikes,
     bool? isLiked,
     bool? isPolledByCurrentUser,
@@ -177,6 +186,7 @@ class SinglePostModel {
       createdAt: createdAt ?? this.createdAt,
       polls: polls ?? this.polls,
       images: images ?? this.images,
+      video: video ?? this.video,
       viewLikes: viewLikes ?? this.viewLikes,
       isLiked: isLiked ?? this.isLiked,
       isPolledByCurrentUser:
@@ -204,6 +214,7 @@ class SinglePostModel {
     'created_at': createdAt,
     'polls': polls.map((e) => e.toJson()).toList(),
     'images': images.map((e) => e.toJson()).toList(),
+    'video': video?.toJson(),
     'view_likes': viewLikes.map((e) => e.toJson()).toList(),
     'is_liked': isLiked,
     'is_polled_by_current_user': isPolledByCurrentUser,
@@ -333,7 +344,7 @@ class SinglePostPoll {
   final String question;
   final int maxOptions;
   final List<SinglePostPollOption> options;
-  final String totalVotes;
+  String totalVotes;
   final int? userVote;
 
   SinglePostPoll({
@@ -363,7 +374,9 @@ class SinglePostPoll {
       id: json['id']?.toString() ?? '',
       type: json['type'] as String? ?? 'text',
       pollType: json['poll_type'] as String? ?? '',
-      votingType: json['voting_type'] as String? ?? 'single_choice',
+      votingType:
+          (json['voting_type'] ?? json['vote_type']) as String? ??
+          'single_choice',
       isAnonymous: json['is_anonymous'] as bool? ?? false,
       settings: json['settings'] is Map
           ? Map<String, dynamic>.from(json['settings'] as Map)
@@ -372,7 +385,9 @@ class SinglePostPoll {
       maxOptions: json['max_options'] as int? ?? 1,
       options: optionsVal,
       totalVotes: totalVotesVal,
-      userVote: json['user_vote'] as int?,
+      userVote: json['user_vote'] != null
+          ? SinglePostModel._toInt(json['user_vote'])
+          : null,
     );
   }
 
@@ -399,7 +414,7 @@ class SinglePostPollOption {
   final String? text;
   final SinglePostPollImage? image;
   String voteCount;
-  final double percentage;
+  double percentage;
   final double score;
   final Map<String, dynamic> rankDistribution;
   final List<SinglePostVoter> voters;

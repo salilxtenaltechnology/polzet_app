@@ -11,8 +11,8 @@ import '../../core/themes/app_text_styles.dart';
 import '../../gen/assets.gen.dart';
 import '../../mixin/utility_mixins.dart';
 import '../../models/chat/chat_theme_item.dart';
-import '../../provider/group_chat_provider.dart';
-import '../../provider/private_chat_provider.dart';
+import '../../provider/chat/group_chat_provider.dart';
+import '../../provider/chat/private_chat_provider.dart';
 import '../../screens/home/message/chat/group/group_chat_screen.dart';
 import '../base64/image_convert.dart';
 

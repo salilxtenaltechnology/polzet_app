@@ -5406,7 +5406,7 @@ abstract class AppLocalizations {
   /// No description provided for @sharephotosandthoughts.
   ///
   /// In en, this message translates to:
-  /// **'Share photos and thoughts'**
+  /// **'Share photos, videos and thoughts'**
   String get sharephotosandthoughts;
 
   /// No description provided for @privateconversationsshareddiscussions.

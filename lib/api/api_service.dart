@@ -1793,7 +1793,10 @@ class ApiService with UtilityMixin {
           retryData = {};
         }
 
-        if (retryData['hashtags'] != null || retryData['success'] == true) {
+        if (retryData['hashtags'] != null ||
+            retryData['data']?['hashtags'] != null ||
+            retryData['success'] == true ||
+            retryData['status'] == 'success') {
           return retryData;
         }
       }
@@ -1851,10 +1854,92 @@ class ApiService with UtilityMixin {
     }
   }
 
+  static const int _maxVideoFileSizeBytes = 100 * 1024 * 1024;
+  static const List<String> _allowedVideoExtensions = ['.mp4', '.mov'];
+
+  Future<void> _attachVideoFile(FormData formData, File videoFile) async {
+    if (!await videoFile.exists()) {
+      throw Exception('Selected video file was not found.');
+    }
+
+    final String ext = path.extension(videoFile.path).toLowerCase();
+    if (!_allowedVideoExtensions.contains(ext)) {
+      throw Exception('Only .mp4 and .mov video files are supported.');
+    }
+
+    final int fileSizeBytes = await videoFile.length();
+    if (fileSizeBytes > _maxVideoFileSizeBytes) {
+      throw Exception('Video file size must not exceed 100 MB.');
+    }
+
+    final String subType = ext == '.mov' ? 'quicktime' : 'mp4';
+    formData.files.add(
+      MapEntry(
+        'video_file',
+        await MultipartFile.fromFile(
+          videoFile.path,
+          filename: path.basename(videoFile.path),
+          contentType: MediaType('video', subType),
+        ),
+      ),
+    );
+  }
+
+  String _extractErrorMessage(dynamic data, {required String fallback}) {
+    if (data is Map) {
+      final errors = data['errors'];
+      if (errors is Map && errors.isNotEmpty) {
+        final firstVal = errors.values.first;
+        if (firstVal is List && firstVal.isNotEmpty) {
+          return firstVal.first.toString();
+        }
+        if (firstVal != null && firstVal.toString().isNotEmpty) {
+          return firstVal.toString();
+        }
+      } else if (errors is List && errors.isNotEmpty) {
+        return errors.first.toString();
+      } else if (errors is String && errors.isNotEmpty) {
+        return errors;
+      }
+
+      final msg = data['message'] ?? data['detail'] ?? data['error'];
+      if (msg != null && msg.toString().trim().isNotEmpty) {
+        return msg.toString();
+      }
+    }
+    return fallback;
+  }
+
+  Future<Map<String, dynamic>> fetchReels({
+  int page = 1,
+  int limit = 8,
+}) async {
+  try {
+    final response = await _dio.get(
+      ApiConstants.reels,
+      queryParameters: {
+        'page': page,
+        'limit': limit,
+      },
+      options: Options(headers: await _getAuthHeaders()),
+    );
+
+    return response.data as Map<String, dynamic>;
+  } on DioException catch (e) {
+    throw _handleDioError(e);
+  }
+}
+
   Future<Map<String, dynamic>> createSocialPost({
     required String description,
-    required List<File> images,
+    List<File> images = const [],
+    File? videoFile,
     String? category,
+    String? question,
+    List<String>? pollOptions,
+    String? pollType,
+    String? votingType,
+    bool? isAnonymous,
   }) async {
     try {
       final formData = FormData();
@@ -1865,22 +1950,45 @@ class ApiService with UtilityMixin {
         formData.fields.add(MapEntry('category', category.trim()));
       }
 
-      for (final image in images) {
-        final String ext = path.extension(image.path).toLowerCase();
-        final String subType = ext.startsWith('.') ? ext.substring(1) : 'jpeg';
-        formData.files.add(
-          MapEntry(
-            'images',
-            await MultipartFile.fromFile(
-              image.path,
-              filename: path.basename(image.path),
-              contentType: MediaType(
-                'image',
-                subType == 'jpg' ? 'jpeg' : (subType.isEmpty ? 'jpeg' : subType),
+      final trimmedQuestion = question?.trim() ?? '';
+      final validPollOptions = (pollOptions ?? const <String>[])
+          .map((e) => e.trim())
+          .where((e) => e.isNotEmpty)
+          .toList();
+      if (trimmedQuestion.isNotEmpty && validPollOptions.isNotEmpty) {
+        formData.fields
+          ..add(MapEntry('question', trimmedQuestion))
+          ..add(MapEntry('poll_type', pollType ?? 'text'))
+          ..add(MapEntry('voting_type', votingType ?? 'single_choice'))
+          ..add(MapEntry('is_anonymous', (isAnonymous ?? false).toString()));
+
+        for (final option in validPollOptions) {
+          formData.fields.add(MapEntry('poll_options', option));
+        }
+      }
+
+      if (videoFile != null) {
+        await _attachVideoFile(formData, videoFile);
+      } else {
+        for (final image in images) {
+          final String ext = path.extension(image.path).toLowerCase();
+          final String subType = ext.startsWith('.') ? ext.substring(1) : 'jpeg';
+          formData.files.add(
+            MapEntry(
+              'images',
+              await MultipartFile.fromFile(
+                image.path,
+                filename: path.basename(image.path),
+                contentType: MediaType(
+                  'image',
+                  subType == 'jpg'
+                      ? 'jpeg'
+                      : (subType.isEmpty ? 'jpeg' : subType),
+                ),
               ),
             ),
-          ),
-        );
+          );
+        }
       }
 
       final authHeaders = await _getAuthHeaders();
@@ -1889,7 +1997,11 @@ class ApiService with UtilityMixin {
       final response = await _dio.post(
         ApiConstants.createPost,
         data: formData,
-        options: Options(headers: authHeaders),
+        options: Options(
+          headers: authHeaders,
+          sendTimeout: videoFile != null ? const Duration(minutes: 5) : null,
+          receiveTimeout: videoFile != null ? const Duration(minutes: 5) : null,
+        ),
       );
 
       if (response.statusCode == 200 || response.statusCode == 201) {
@@ -1899,14 +2011,12 @@ class ApiService with UtilityMixin {
         return {'success': true, 'data': response.data};
       }
 
-      if (response.data is Map) {
-        final errorMsg = response.data['message'] ??
-            response.data['detail'] ??
-            response.data['error'] ??
-            'Failed to create post';
-        throw Exception(errorMsg);
-      }
-      throw Exception('Failed to create post. Status: ${response.statusCode}');
+      throw Exception(
+        _extractErrorMessage(
+          response.data,
+          fallback: 'Failed to create post. Status: ${response.statusCode}',
+        ),
+      );
     } on DioException catch (e) {
       throw Exception(_handleDioError(e, defaultMessage: 'Failed to create post'));
     }
@@ -1915,11 +2025,13 @@ class ApiService with UtilityMixin {
   // Alias for createSocialPost
   Future<Map<String, dynamic>> createPost({
     required String description,
-    required List<File> images,
+    List<File> images = const [],
+    File? videoFile,
     String? category,
   }) => createSocialPost(
     description: description,
     images: images,
+    videoFile: videoFile,
     category: category,
   );
 

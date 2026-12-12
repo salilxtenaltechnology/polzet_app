@@ -82,6 +82,9 @@ class _SuggestedUsersState extends State<SuggestedUsers> with UtilityMixin {
               return StatefulBuilder(
                 builder: (context, setLocalState) {
                   final isChased = widget.chasedUserIds.contains(user.id);
+                  final isPolzetAi =
+                      user.name.trim().toLowerCase() == 'polzet_ai' ||
+                      user.username.trim().toLowerCase() == 'polzet_ai';
 
                   return Container(
                     width: cardWidth,
@@ -109,27 +112,61 @@ class _SuggestedUsersState extends State<SuggestedUsers> with UtilityMixin {
                               username: user.username,
                             ),
                           ),
-                          child: (user.avatar.isNotEmpty &&
-                                  user.avatar != 'null' &&
-                                  user.avatar != Assets.images.icAvatar.path)
-                              ? CircleAvatar(
-                                  radius: 50,
-                                  backgroundImage: user.avatarImageProvider,
-                                  backgroundColor: Theme.of(context)
-                                              .colorScheme
-                                              .onPrimary
-                                              .withOpacity(0.1),
-                                )
-                              : CircleAvatar(
-                                  radius: 50,
-                                  backgroundImage: AssetImage(
-                                    Assets.images.icAvatar.path,
+                          child: isPolzetAi
+                              ? SizedBox(
+                                  width: 100,
+                                  height: 100,
+                                  child: Stack(
+                                    alignment: Alignment.center,
+                                    children: [
+                                      ClipOval(
+                                        child: Center(
+                                          child: Padding(
+                                            padding: const EdgeInsets.only(
+                                              top: 24,
+                                              bottom: 5,
+                                              left: 16,
+                                              right: 11,
+                                            ),
+                                            child: Image.asset(
+                                              Assets.images.icSplash.path,
+                                              height: 62,
+                                              width: 62,
+                                              fit: BoxFit.contain,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                      Positioned.fill(
+                                        child: Image.asset(
+                                          Assets.images.aiFrame.path,
+                                        ),
+                                      ),
+                                    ],
                                   ),
-                                  backgroundColor:  Theme.of(context)
-                                              .colorScheme
-                                              .onPrimary
-                                              .withOpacity(0.1),
-                                ),
+                                )
+                              : (user.avatar.isNotEmpty &&
+                                      user.avatar != 'null' &&
+                                      user.avatar !=
+                                          Assets.images.icAvatar.path)
+                                  ? CircleAvatar(
+                                      radius: 50,
+                                      backgroundImage: user.avatarImageProvider,
+                                      backgroundColor: Theme.of(context)
+                                          .colorScheme
+                                          .onPrimary
+                                          .withOpacity(0.1),
+                                    )
+                                  : CircleAvatar(
+                                      radius: 50,
+                                      backgroundImage: AssetImage(
+                                        Assets.images.icAvatar.path,
+                                      ),
+                                      backgroundColor: Theme.of(context)
+                                          .colorScheme
+                                          .onPrimary
+                                          .withOpacity(0.1),
+                                    ),
                         ),
                         const SizedBox(height: 5),
                         Text(

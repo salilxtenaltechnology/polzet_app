@@ -4,12 +4,28 @@ import '../core/themes/app_text_styles.dart';
 
 class ExpandableDescriptionWithHashtags extends StatefulWidget {
   final String description;
-  final AppTextColors txt;
+  final AppTextColors? txt;
+  final Color? textColor;
+  final Color? hashtagColor;
+  final Color? readMoreColor;
+  final double fontSize;
+  final double hashtagFontSize;
+  final double? lineHeight;
+  final List<Shadow>? shadows;
+  final double? maxExpandedHeight;
 
   const ExpandableDescriptionWithHashtags({
     super.key,
     required this.description,
-    required this.txt,
+    this.txt,
+    this.textColor,
+    this.hashtagColor,
+    this.readMoreColor,
+    this.fontSize = 14.0,
+    this.hashtagFontSize = 15.0,
+    this.lineHeight,
+    this.shadows,
+    this.maxExpandedHeight,
   });
 
   @override
@@ -30,13 +46,22 @@ class _ExpandableDescriptionWithHashtagsState
   }
 
   InlineSpan _buildTextSpan(BuildContext context) {
+    final Color baseTextColor =
+        widget.textColor ??
+        widget.txt?.body ??
+        Theme.of(context).colorScheme.onSurface;
+    final Color resolvedHashtagColor =
+        widget.hashtagColor ?? Theme.of(context).colorScheme.onPrimary;
+
     if (!widget.description.contains('#')) {
       return TextSpan(
         text: widget.description,
         style: AppTextStyles.bodyText.copyWith(
-          color: widget.txt.body,
-          fontSize: 14.2,
+          color: baseTextColor,
+          fontSize: widget.textColor != null ? widget.fontSize : 14.2,
           fontWeight: FontWeight.w400,
+          height: widget.lineHeight,
+          shadows: widget.shadows,
         ),
       );
     }
@@ -51,9 +76,11 @@ class _ExpandableDescriptionWithHashtagsState
           TextSpan(
             text: match.group(0),
             style: AppTextStyles.bodyText.copyWith(
-              color: Theme.of(context).colorScheme.onPrimary,
-              fontSize: 15,
+              color: resolvedHashtagColor,
+              fontSize: widget.hashtagFontSize,
               fontWeight: FontWeight.w500,
+              height: widget.lineHeight,
+              shadows: widget.shadows,
             ),
           ),
         );
@@ -65,9 +92,11 @@ class _ExpandableDescriptionWithHashtagsState
             TextSpan(
               text: text,
               style: AppTextStyles.bodyText.copyWith(
-                color: widget.txt.body,
-                fontSize: 14,
+                color: baseTextColor,
+                fontSize: widget.fontSize,
                 fontWeight: FontWeight.w400,
+                height: widget.lineHeight,
+                shadows: widget.shadows,
               ),
             ),
           );
@@ -82,6 +111,8 @@ class _ExpandableDescriptionWithHashtagsState
   @override
   Widget build(BuildContext context) {
     final textSpan = _buildTextSpan(context);
+    final Color resolvedReadMoreColor =
+        widget.readMoreColor ?? Theme.of(context).colorScheme.onPrimary;
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -98,6 +129,12 @@ class _ExpandableDescriptionWithHashtagsState
           return RichText(text: textSpan);
         }
 
+        final Widget descriptionText = RichText(
+          text: textSpan,
+          maxLines: _isExpanded ? null : 2,
+          overflow: _isExpanded ? TextOverflow.clip : TextOverflow.ellipsis,
+        );
+
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
@@ -108,13 +145,14 @@ class _ExpandableDescriptionWithHashtagsState
                   _isExpanded = !_isExpanded;
                 });
               },
-              child: RichText(
-                text: textSpan,
-                maxLines: _isExpanded ? null : 2,
-                overflow: _isExpanded
-                    ? TextOverflow.clip
-                    : TextOverflow.ellipsis,
-              ),
+              child: (_isExpanded && widget.maxExpandedHeight != null)
+                  ? ConstrainedBox(
+                      constraints: BoxConstraints(
+                        maxHeight: widget.maxExpandedHeight!,
+                      ),
+                      child: SingleChildScrollView(child: descriptionText),
+                    )
+                  : descriptionText,
             ),
             const SizedBox(height: 4),
             GestureDetector(
@@ -129,9 +167,10 @@ class _ExpandableDescriptionWithHashtagsState
                 child: Text(
                   _isExpanded ? 'Read less' : 'Read more',
                   style: AppTextStyles.bodyText.copyWith(
-                    color: Theme.of(context).colorScheme.onPrimary,
+                    color: resolvedReadMoreColor,
                     fontSize: 12.7,
                     fontWeight: FontWeight.w600,
+                    shadows: widget.shadows,
                   ),
                 ),
               ),

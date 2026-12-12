@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:polzet_app/screens/home/search/posts/single_post_details.dart';
 import 'package:provider/provider.dart';
 
+import '../../provider/chat/group_chat_provider.dart';
 import '../../provider/user_provider.dart';
 import '../../screens/home/home_imports.dart';
 import '../../screens/home/profile/public/public_profile_screen.dart';
@@ -11,9 +12,8 @@ import '../../screens/home/profile/chase/user_chase.dart';
 import '../../screens/home/message/chat/private/private_chat_screen.dart';
 import '../../screens/home/message/chat/group/group_chat_screen.dart';
 import '../../screens/home/message/chat/group/info/group_members.dart';
-import '../../screens/home/new poll/type/new_text_poll.dart';
-import '../../provider/private_chat_provider.dart';
-import '../../provider/group_chat_provider.dart';
+import '../../screens/home/create/poll/type/new_text_poll.dart';
+import '../../provider/chat/private_chat_provider.dart';
 import '../../data/token/shared_preferences.dart';
 import '../../api/services/notification/notification_services.dart';
 

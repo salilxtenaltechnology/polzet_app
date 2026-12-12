@@ -50,6 +50,14 @@ class NotificationService {
   Timer? _cleanupTimer;
   Timer? _tokenRetryTimer;
   int _tokenRetryAttempts = 0;
+  bool _isTokenRetryRunning = false;
+  Future<void>? _initializingFuture;
+  Future<String?>? _inFlightTokenFuture;
+  Future<void>? _inFlightSyncFuture;
+  StreamSubscription<String>? _tokenRefreshSubscription;
+  StreamSubscription<RemoteMessage>? _foregroundMessageSubscription;
+  String? _registeredFcmToken;
+  String? _registeredAccessToken;
 
   /// Safely masks tokens for diagnostic logs without leaking full credentials
   static String _maskToken(String? token) {
@@ -75,15 +83,28 @@ class NotificationService {
     }
   }
 
-  bool _isInitialized = false;
+  bool _isLocalNotificationsInitialized = false;
+  bool _isFcmInitialized = false;
+  bool _hasRequestedNotificationPermission = false;
 
   void updateAppLifecycleState(AppLifecycleState state) {
     _appLifecycleState = state;
     debugPrint('📱 NotificationService: App state updated to $state');
     if (state == AppLifecycleState.resumed) {
-      _tokenRetryAttempts = 0;
       processPendingTaps();
-      _checkAndSyncToken();
+      if (_initializingFuture != null) {
+        return;
+      }
+      if (!_isLocalNotificationsInitialized || !_isFcmInitialized) {
+        initialize();
+        return;
+      }
+      final isRetryActive =
+          (_tokenRetryTimer?.isActive ?? false) || _isTokenRetryRunning;
+      if (!isRetryActive && _inFlightSyncFuture == null) {
+        _tokenRetryAttempts = 0;
+        _checkAndSyncToken();
+      }
     }
   }
 
@@ -156,41 +177,131 @@ class NotificationService {
   }
 
   Future<void> initialize() async {
-    if (_isInitialized) {
-      await _checkAndSyncToken();
-      processPendingTaps();
+    String? prefetchedToken;
+    bool justInitializedFcm = false;
+
+    if (!_isLocalNotificationsInitialized || !_isFcmInitialized) {
+      final inFlight = _initializingFuture;
+      if (inFlight != null) {
+        await inFlight;
+      } else {
+        final completer = Completer<void>();
+        _initializingFuture = completer.future;
+        try {
+          if (!_isLocalNotificationsInitialized) {
+            await _initializeLocalNotifications();
+            _isLocalNotificationsInitialized = true;
+          }
+          if (!_isFcmInitialized) {
+            prefetchedToken = await _initializeFCM();
+            justInitializedFcm = _isFcmInitialized;
+          }
+          _startCleanupTimer();
+        } finally {
+          if (identical(_initializingFuture, completer.future)) {
+            _initializingFuture = null;
+          }
+          if (!completer.isCompleted) {
+            completer.complete();
+          }
+        }
+      }
+    }
+
+    if (!_isFcmInitialized) {
+      final accessToken = await SharedPrefService.getToken();
+      if (accessToken != null && accessToken.isNotEmpty) {
+        await connectToWebSocket(accessToken);
+      }
+      await processPendingTaps();
       return;
     }
 
-    await _initializeLocalNotifications();
-    await _initializeFCM();
-    _startCleanupTimer();
-    _isInitialized = true;
+    await _checkAndSyncToken(
+      prefetchedToken: prefetchedToken,
+      skipFetchIfNull: justInitializedFcm,
+    );
+    await processPendingTaps();
+  }
 
-    await _checkAndSyncToken();
-    processPendingTaps();
+  void _cancelTokenRetry() {
+    _tokenRetryTimer?.cancel();
+    _tokenRetryTimer = null;
+    _tokenRetryAttempts = 0;
   }
 
   //*---- Sync FCM token when logged in ----*//
-  Future<void> _checkAndSyncToken() async {
+  Future<void> _checkAndSyncToken({
+    String? prefetchedToken,
+    bool skipFetchIfNull = false,
+  }) {
+    final inFlight = _inFlightSyncFuture;
+    if (inFlight != null) {
+      return inFlight;
+    }
+
+    final future = _performCheckAndSyncToken(
+      prefetchedToken: prefetchedToken,
+      skipFetchIfNull: skipFetchIfNull,
+    );
+    _inFlightSyncFuture = future;
+    return future.whenComplete(() {
+      if (identical(_inFlightSyncFuture, future)) {
+        _inFlightSyncFuture = null;
+      }
+    });
+  }
+
+  Future<void> _performCheckAndSyncToken({
+    String? prefetchedToken,
+    bool skipFetchIfNull = false,
+  }) async {
     try {
       final accessToken = await SharedPrefService.getToken();
-      if (accessToken != null && accessToken.isNotEmpty) {
-        debugPrint("🔄 Syncing token & connecting Notification WebSocket...");
-        connectToWebSocket(accessToken);
-        String? token = await getFCMToken(maxWaitSeconds: 6);
-        if (token != null && token.isNotEmpty) {
-          debugPrint("🔄 Syncing FCM Token with backend: ${_maskToken(token)}");
-          final platform = Platform.isAndroid ? 'android' : 'ios';
-          final success = await FcmApiService.registerFcmToken(token, platform);
-          if (!success) {
-            debugPrint("⚠️ FCM Token registration with backend failed, scheduling retry...");
-            _scheduleTokenRetry();
-          }
+      if (accessToken == null || accessToken.isEmpty) {
+        return;
+      }
+
+      debugPrint("🔄 Syncing token & connecting Notification WebSocket...");
+      connectToWebSocket(accessToken);
+
+      String? token = prefetchedToken;
+      if (token == null || token.isEmpty) {
+        if (_registeredAccessToken == accessToken &&
+            _registeredFcmToken != null &&
+            _registeredFcmToken!.isNotEmpty) {
+          return;
+        }
+        if ((_tokenRetryTimer?.isActive ?? false) || _isTokenRetryRunning) {
+          return;
+        }
+        token = skipFetchIfNull
+            ? await SharedPrefService.getFcmToken()
+            : await getFCMToken(maxWaitSeconds: 6);
+      }
+
+      if (token != null && token.isNotEmpty) {
+        if (_registeredAccessToken == accessToken &&
+            _registeredFcmToken == token) {
+          _cancelTokenRetry();
+          return;
+        }
+        debugPrint("🔄 Syncing FCM Token with backend: ${_maskToken(token)}");
+        final platform = Platform.isAndroid ? 'android' : 'ios';
+        final success = await FcmApiService.registerFcmToken(token, platform);
+        if (success) {
+          _registeredFcmToken = token;
+          _registeredAccessToken = accessToken;
+          _cancelTokenRetry();
         } else {
-          debugPrint("⚠️ FCM token unavailable during sync, scheduling retry...");
+          debugPrint(
+            "⚠️ FCM Token registration with backend failed, scheduling retry...",
+          );
           _scheduleTokenRetry();
         }
+      } else {
+        debugPrint("⚠️ FCM token unavailable during sync, scheduling retry...");
+        _scheduleTokenRetry();
       }
     } catch (e) {
       debugPrint("❌ Error syncing FCM token / connecting WS: $e");
@@ -199,15 +310,24 @@ class NotificationService {
   }
 
   void _scheduleTokenRetry() {
-    _tokenRetryTimer?.cancel();
+    if ((_tokenRetryTimer?.isActive ?? false) || _isTokenRetryRunning) {
+      return;
+    }
     if (_tokenRetryAttempts >= 5) {
-      debugPrint("🛑 Reached max FCM token retry attempts (5). Will retry on next app resume.");
+      debugPrint(
+        "🛑 Reached max FCM token retry attempts (5). Will retry on next app resume.",
+      );
       return;
     }
     _tokenRetryAttempts++;
     final delaySeconds = _tokenRetryAttempts * 4; // 4s, 8s, 12s, 16s, 20s
-    debugPrint("⏱️ Scheduling FCM token retry #$_tokenRetryAttempts in ${delaySeconds}s...");
+    debugPrint(
+      "⏱️ Scheduling FCM token retry #$_tokenRetryAttempts in ${delaySeconds}s...",
+    );
     _tokenRetryTimer = Timer(Duration(seconds: delaySeconds), () async {
+      _tokenRetryTimer = null;
+      _isTokenRetryRunning = true;
+      bool shouldScheduleNext = false;
       try {
         final accessToken = await SharedPrefService.getToken();
         if (accessToken == null || accessToken.isEmpty) return;
@@ -218,13 +338,21 @@ class NotificationService {
           final success = await FcmApiService.registerFcmToken(token, platform);
           if (success) {
             debugPrint("✅ Background FCM token retry registration succeeded!");
-            _tokenRetryAttempts = 0;
+            _registeredFcmToken = token;
+            _registeredAccessToken = accessToken;
+            _cancelTokenRetry();
             return;
           }
         }
-        _scheduleTokenRetry();
+        shouldScheduleNext = true;
       } catch (e) {
         debugPrint("❌ Background token retry error: $e");
+        shouldScheduleNext = true;
+      } finally {
+        _isTokenRetryRunning = false;
+      }
+
+      if (shouldScheduleNext) {
         _scheduleTokenRetry();
       }
     });
@@ -480,12 +608,13 @@ class NotificationService {
       ];
     } else if (resolvedType == 'NEW_POST' || resolvedType == 'VOTE') {
       final notificationData = _getParsedNotificationData(data);
-      final rawPollType = (notificationData['poll_type'] ??
-              data['poll_type'] ??
-              notificationData['polltype'] ??
-              data['polltype'])
-          ?.toString()
-          .toLowerCase();
+      final rawPollType =
+          (notificationData['poll_type'] ??
+                  data['poll_type'] ??
+                  notificationData['polltype'] ??
+                  data['polltype'])
+              ?.toString()
+              .toLowerCase();
 
       String secondActionText = 'Vote Now';
       String secondActionId = 'vote_now_action';
@@ -625,23 +754,26 @@ class NotificationService {
     }
 
     final notificationData = _getParsedNotificationData(data);
-    final hasPostId = (notificationData['post_id'] ??
+    final hasPostId =
+        (notificationData['post_id'] ??
             data['post_id'] ??
             notificationData['postId'] ??
             data['postId']) !=
         null;
-    final hasSenderId = (notificationData['sender_id'] ??
+    final hasSenderId =
+        (notificationData['sender_id'] ??
             data['sender_id'] ??
             data['user_id']) !=
         null;
 
     if (hasPostId) {
-      final rawPollType = (notificationData['poll_type'] ??
-              data['poll_type'] ??
-              notificationData['polltype'] ??
-              data['polltype'])
-          ?.toString()
-          .toLowerCase();
+      final rawPollType =
+          (notificationData['poll_type'] ??
+                  data['poll_type'] ??
+                  notificationData['polltype'] ??
+                  data['polltype'])
+              ?.toString()
+              .toLowerCase();
 
       String secondActionText = 'Vote Now';
       String secondActionId = 'vote_now_action';
@@ -717,12 +849,13 @@ class NotificationService {
         resolvedType == 'COMMENT' ||
         resolvedType == 'COMMENT_GROUP') {
       final notificationData = _getParsedNotificationData(data);
-      final rawPollType = (notificationData['poll_type'] ??
-              data['poll_type'] ??
-              notificationData['polltype'] ??
-              data['polltype'])
-          ?.toString()
-          .toLowerCase();
+      final rawPollType =
+          (notificationData['poll_type'] ??
+                  data['poll_type'] ??
+                  notificationData['polltype'] ??
+                  data['polltype'])
+              ?.toString()
+              .toLowerCase();
       if (rawPollType != null) {
         if (rawPollType.startsWith('battle')) {
           return 'BATTLE_POLL_CATEGORY';
@@ -740,12 +873,14 @@ class NotificationService {
     }
 
     final notificationData = _getParsedNotificationData(data);
-    final hasPostId = (notificationData['post_id'] ??
+    final hasPostId =
+        (notificationData['post_id'] ??
             data['post_id'] ??
             notificationData['postId'] ??
             data['postId']) !=
         null;
-    final hasSenderId = (notificationData['sender_id'] ??
+    final hasSenderId =
+        (notificationData['sender_id'] ??
             data['sender_id'] ??
             data['user_id']) !=
         null;
@@ -1235,9 +1370,7 @@ class NotificationService {
           ? null
           : rawThumbnailUrl;
       final String stableIdStr = _generateStableNotificationId(message.data);
-      final isProcessed = await _checkAndMarkNotificationProcessed(
-        stableIdStr,
-      );
+      final isProcessed = await _checkAndMarkNotificationProcessed(stableIdStr);
       if (isProcessed) {
         debugPrint(
           '⚠️ [DEBUG_TRACE] Duplicate background notification blocked: $stableIdStr',
@@ -1464,13 +1597,13 @@ class NotificationService {
         'stable_notification_id': stableIdStr,
         'stable_id': stableIdStr,
         'message_id':
-            message.messageId ??
-            message.data['message_id'] ??
-            stableIdStr,
+            message.messageId ?? message.data['message_id'] ?? stableIdStr,
       };
 
       final rawPostId = notificationData['post_id'] ?? message.data['post_id'];
-      debugPrint('🚨 [DEBUG_TRACE] SHOWING NOTIFICATION FROM SOURCE: FCM_BACKGROUND');
+      debugPrint(
+        '🚨 [DEBUG_TRACE] SHOWING NOTIFICATION FROM SOURCE: FCM_BACKGROUND',
+      );
       debugPrint('   - Source: FCM_BACKGROUND');
       debugPrint('   - content.type: ${content.type}');
       debugPrint('   - resolvedBgType: $resolvedBgType');
@@ -1486,7 +1619,9 @@ class NotificationService {
       debugPrint('   - Title: ${content.title}');
       debugPrint('   - Body: ${content.body}');
       debugPrint('   - Post ID: $rawPostId');
-      debugPrint('   - Has top-level notification payload: ${message.notification != null}');
+      debugPrint(
+        '   - Has top-level notification payload: ${message.notification != null}',
+      );
       debugPrint('   - Payload data: $payloadData');
 
       if (Platform.isAndroid) {
@@ -1790,18 +1925,71 @@ class NotificationService {
     }
   }
 
-  Future<void> _initializeFCM() async {
+  Future<String?> _initializeFCM() async {
     try {
-      NotificationSettings settings = await _fcm.requestPermission(
-        alert: true,
-        badge: true,
-        sound: true,
-        provisional: false,
-      );
+      // Token refresh listener (attached even if permission is initially denied)
+      _tokenRefreshSubscription ??= _fcm.onTokenRefresh.listen((
+        newToken,
+      ) async {
+        debugPrint("🔄 FCM Token refreshed: ${_maskToken(newToken)}");
+        final oldToken = await SharedPrefService.getFcmToken();
+        String platform = Platform.isAndroid ? 'android' : 'ios';
+        await SharedPrefService.saveFcmToken(newToken);
+
+        final accessToken = await SharedPrefService.getToken();
+        if (accessToken != null && accessToken.isNotEmpty) {
+          final bool success;
+          if (oldToken != null &&
+              oldToken.isNotEmpty &&
+              oldToken != newToken) {
+            success = await FcmApiService.updateFcmToken(
+              oldToken,
+              newToken,
+              platform,
+            );
+          } else {
+            // CRITICAL FIX: If oldToken was null/empty, we MUST call registerFcmToken,
+            // otherwise the refreshed token is never sent to the backend!
+            success = await FcmApiService.registerFcmToken(
+              newToken,
+              platform,
+            );
+          }
+
+          if (success) {
+            _registeredFcmToken = newToken;
+            _registeredAccessToken = accessToken;
+            _cancelTokenRetry();
+          } else {
+            _scheduleTokenRetry();
+          }
+        }
+      });
+
+      NotificationSettings settings = _hasRequestedNotificationPermission
+          ? await _fcm.getNotificationSettings()
+          : await _fcm.requestPermission(
+              alert: true,
+              badge: true,
+              sound: true,
+              provisional: false,
+            );
+      if (!_hasRequestedNotificationPermission) {
+        _hasRequestedNotificationPermission = true;
+      } else if (settings.authorizationStatus ==
+          AuthorizationStatus.notDetermined) {
+        settings = await _fcm.requestPermission(
+          alert: true,
+          badge: true,
+          sound: true,
+          provisional: false,
+        );
+      }
+
       if (settings.authorizationStatus != AuthorizationStatus.authorized &&
           settings.authorizationStatus != AuthorizationStatus.provisional) {
         debugPrint('❌ FCM: User declined permission');
-        return;
+        return null;
       }
 
       // ✅ Foreground Presentation Strategy:
@@ -1816,51 +2004,38 @@ class NotificationService {
         sound: false,
       );
 
+      await _setupMessageHandlers();
+      _isFcmInitialized = true;
+
       // Safe token retrieval with APNs readiness check on iOS
       String? token = await getFCMToken(maxWaitSeconds: 6);
       if (token != null && token.isNotEmpty) {
         debugPrint("📱 FCM Token: ${_maskToken(token)}");
         await SharedPrefService.saveFcmToken(token);
       } else {
-        debugPrint("⚠️ Initial FCM token not yet available, scheduling retry...");
-        _scheduleTokenRetry();
+        debugPrint("⚠️ Initial FCM token not yet available");
       }
 
-      // Token refresh listener
-      _fcm.onTokenRefresh.listen((newToken) async {
-        debugPrint("🔄 FCM Token refreshed: ${_maskToken(newToken)}");
-        final oldToken = await SharedPrefService.getFcmToken();
-        String platform = Platform.isAndroid ? 'android' : 'ios';
-        await SharedPrefService.saveFcmToken(newToken);
-
-        final accessToken = await SharedPrefService.getToken();
-        if (accessToken != null && accessToken.isNotEmpty) {
-          if (oldToken != null && oldToken.isNotEmpty && oldToken != newToken) {
-            await FcmApiService.updateFcmToken(oldToken, newToken, platform);
-          } else {
-            // CRITICAL FIX: If oldToken was null/empty, we MUST call registerFcmToken,
-            // otherwise the refreshed token is never sent to the backend!
-            await FcmApiService.registerFcmToken(newToken, platform);
-          }
-        }
-      });
-
-      await _setupMessageHandlers();
-
       debugPrint("✅ FCM initialized");
+      return token;
     } catch (e) {
       debugPrint("❌ FCM initialization error: $e");
-      _scheduleTokenRetry();
+      return null;
     }
   }
 
   Future<void> _setupMessageHandlers() async {
     // FOREGROUND - Show local notification ONLY if app is active
-    FirebaseMessaging.onMessage.listen((RemoteMessage message) async {
+    await _foregroundMessageSubscription?.cancel();
+    _foregroundMessageSubscription = FirebaseMessaging.onMessage.listen((
+      RemoteMessage message,
+    ) async {
       final bool hasNotificationPayload = message.notification != null;
       final bool hasDataPayload = message.data.isNotEmpty;
       final String fcmPayloadType = hasNotificationPayload
-          ? (hasDataPayload ? 'MIXED (notification + data)' : 'NOTIFICATION ONLY')
+          ? (hasDataPayload
+                ? 'MIXED (notification + data)'
+                : 'NOTIFICATION ONLY')
           : 'DATA ONLY';
 
       debugPrint('🔔 ===== FOREGROUND FCM MESSAGE =====');
@@ -1897,7 +2072,9 @@ class NotificationService {
       final bool hasNotificationPayload = message.notification != null;
       final bool hasDataPayload = message.data.isNotEmpty;
       final String fcmPayloadType = hasNotificationPayload
-          ? (hasDataPayload ? 'MIXED (notification + data)' : 'NOTIFICATION ONLY')
+          ? (hasDataPayload
+                ? 'MIXED (notification + data)'
+                : 'NOTIFICATION ONLY')
           : 'DATA ONLY';
 
       debugPrint('📋 FCM PAYLOAD INSPECTION:');
@@ -1906,22 +2083,37 @@ class NotificationService {
       debugPrint('   - HAS data payload: $hasDataPayload');
 
       if (hasNotificationPayload) {
-        debugPrint('   ⚠️ WARNING: message.notification is present in FCM message!');
+        debugPrint(
+          '   ⚠️ WARNING: message.notification is present in FCM message!',
+        );
         debugPrint('      Title: "${message.notification?.title}"');
         debugPrint('      Body: "${message.notification?.body}"');
         debugPrint('   ⚠️ WHY DUPLICATE NOTIFICATION HAPPENS IN BACKGROUND:');
-        debugPrint('      When "HAS notification payload: true", Android OS (Google Play Services)');
-        debugPrint('      automatically displays an action-less plain system notification in the shade');
+        debugPrint(
+          '      When "HAS notification payload: true", Android OS (Google Play Services)',
+        );
+        debugPrint(
+          '      automatically displays an action-less plain system notification in the shade',
+        );
         debugPrint('      whenever the app is backgrounded or killed.');
-        debugPrint('      Flutter then displays the 2nd rich notification with action buttons.');
-        debugPrint('      To prevent this 2nd plain notification from being created, the backend MUST');
-        debugPrint('      send a pure DATA-ONLY payload (no top-level "notification" key).');
+        debugPrint(
+          '      Flutter then displays the 2nd rich notification with action buttons.',
+        );
+        debugPrint(
+          '      To prevent this 2nd plain notification from being created, the backend MUST',
+        );
+        debugPrint(
+          '      send a pure DATA-ONLY payload (no top-level "notification" key).',
+        );
       }
 
       String? fcmToken = await SharedPrefService.getFcmToken();
       if (fcmToken == null || fcmToken.isEmpty) {
         try {
-          fcmToken = await FirebaseMessaging.instance.getToken();
+          if (!Platform.isIOS ||
+              await FirebaseMessaging.instance.getAPNSToken() != null) {
+            fcmToken = await FirebaseMessaging.instance.getToken();
+          }
         } catch (_) {}
       }
       fcmToken ??= 'YOUR_FCM_TOKEN';
@@ -1985,13 +2177,9 @@ class NotificationService {
   Future<void> _handleForegroundMessage(RemoteMessage message) async {
     final String stableId = _generateStableNotificationId(message.data);
 
-    final isProcessed = await _checkAndMarkNotificationProcessed(
-      stableId,
-    );
+    final isProcessed = await _checkAndMarkNotificationProcessed(stableId);
     if (isProcessed) {
-      debugPrint(
-        '⚠️ Duplicate FCM notification blocked: $stableId',
-      );
+      debugPrint('⚠️ Duplicate FCM notification blocked: $stableId');
       return;
     }
 
@@ -2000,7 +2188,9 @@ class NotificationService {
     }
 
     if (_isAppInForeground) {
-      debugPrint('🔔 [DEBUG_TRACE] Showing FCM foreground notification popup: $stableId');
+      debugPrint(
+        '🔔 [DEBUG_TRACE] Showing FCM foreground notification popup: $stableId',
+      );
       await _showNativeNotificationFromData(
         message.data,
         message: message,
@@ -2030,8 +2220,12 @@ class NotificationService {
 
       debugPrint('📢 ===== SHOWING LOCAL NOTIFICATION POPUP ($source) =====');
       debugPrint('Message ID: ${message?.messageId}');
-      debugPrint('Notification Title: ${message?.notification?.title ?? content.title}');
-      debugPrint('Notification Body: ${message?.notification?.body ?? content.body}');
+      debugPrint(
+        'Notification Title: ${message?.notification?.title ?? content.title}',
+      );
+      debugPrint(
+        'Notification Body: ${message?.notification?.body ?? content.body}',
+      );
       debugPrint('Parsed Content Type: ${content.type}');
       debugPrint('Parsed Content Title: ${content.title}');
       debugPrint('Parsed Content Body: ${content.body}');
@@ -2058,9 +2252,9 @@ class NotificationService {
       final notificationData = rawData['notification'] is Map
           ? rawData['notification'] as Map<String, dynamic>
           : (rawData['notification'] != null &&
-                  rawData['notification'] is String
-              ? jsonDecode(rawData['notification'])
-              : rawData);
+                    rawData['notification'] is String
+                ? jsonDecode(rawData['notification'])
+                : rawData);
 
       final bool isAiNewPost =
           resolvedFgType == 'AI_NEW_POST' ||
@@ -2138,8 +2332,7 @@ class NotificationService {
             rawData['sender']?.toString() ??
             'Someone';
 
-        final rawChatId =
-            notificationData['chat_id'] ?? rawData['chat_id'];
+        final rawChatId = notificationData['chat_id'] ?? rawData['chat_id'];
         shortcutId = rawChatId != null
             ? 'chat_${rawChatId.toString()}'
             : 'chat_${sender.hashCode}';
@@ -2293,6 +2486,8 @@ class NotificationService {
         presentAlert: true,
         presentBadge: true,
         presentSound: true,
+        presentBanner: true,
+        presentList: true,
         sound: 'default',
         categoryIdentifier: _getIosCategoryIdentifier(
           rawData,
@@ -2312,10 +2507,7 @@ class NotificationService {
         ...rawData,
         'stable_notification_id': stableId,
         'stable_id': stableId,
-        'message_id':
-            message?.messageId ??
-            rawData['message_id'] ??
-            stableId,
+        'message_id': message?.messageId ?? rawData['message_id'] ?? stableId,
       };
 
       final rawPostId = notificationData['post_id'] ?? rawData['post_id'];
@@ -2660,7 +2852,8 @@ class NotificationService {
 
     dynamic getValue(String key) {
       final val =
-          data[key] ?? (notificationData != null ? notificationData[key] : null);
+          data[key] ??
+          (notificationData != null ? notificationData[key] : null);
       if (val == null) return null;
       final valStr = val.toString().trim();
       if (valStr == 'null' || valStr == '0' || valStr.isEmpty) {
@@ -2961,7 +3154,9 @@ class NotificationService {
 
       final wsUrl =
           '${ApiConfig.wsBaseUrl}/ws/notifications/?token=$accessToken';
-      debugPrint('🔌 Connecting Notification WebSocket: $wsUrl');
+      debugPrint(
+        '🔌 Connecting Notification WebSocket: ${ApiConfig.wsBaseUrl}/ws/notifications/',
+      );
       _channel = WebSocketChannel.connect(Uri.parse(wsUrl));
       await _channel!.ready.timeout(
         const Duration(seconds: 4),
@@ -3011,13 +3206,9 @@ class NotificationService {
       debugPrint('   - Type: ${rawMap['type']}');
       debugPrint('   - Post ID: ${rawMap['post_id']}');
 
-      final isProcessed = await _checkAndMarkNotificationProcessed(
-        stableId,
-      );
+      final isProcessed = await _checkAndMarkNotificationProcessed(stableId);
       if (isProcessed) {
-        debugPrint(
-          '⚠️ Duplicate WebSocket notification blocked: $stableId',
-        );
+        debugPrint('⚠️ Duplicate WebSocket notification blocked: $stableId');
         return;
       }
 
@@ -3122,10 +3313,33 @@ class NotificationService {
   }
 
   // ========== PUBLIC API ==========
-  Future<String?> getFCMToken({int maxWaitSeconds = 6}) async {
+  Future<String?> getFCMToken({int maxWaitSeconds = 6}) {
+    final inFlight = _inFlightTokenFuture;
+    if (inFlight != null) {
+      return inFlight;
+    }
+
+    final future = _fetchFCMToken(maxWaitSeconds: maxWaitSeconds);
+    _inFlightTokenFuture = future;
+    return future.whenComplete(() {
+      if (identical(_inFlightTokenFuture, future)) {
+        _inFlightTokenFuture = null;
+      }
+    });
+  }
+
+  Future<String?> _fetchFCMToken({int maxWaitSeconds = 6}) async {
     try {
       if (Platform.isIOS) {
-        await _waitForApnsToken(maxAttempts: (maxWaitSeconds * 2).clamp(4, 20));
+        final apnsToken = await _waitForApnsToken(
+          maxAttempts: (maxWaitSeconds * 2).clamp(4, 20),
+        );
+        if (apnsToken == null || apnsToken.isEmpty) {
+          debugPrint(
+            "ℹ️ [APNs] Skipping FCM getToken(): APNs token not yet available.",
+          );
+          return await SharedPrefService.getFcmToken();
+        }
       }
       final token = await _fcm.getToken();
       if (token != null && token.isNotEmpty) {
@@ -3144,7 +3358,10 @@ class NotificationService {
   Future<void> cleanup() async {
     disconnectWebSocket();
     _cleanupTimer?.cancel();
-    _tokenRetryTimer?.cancel();
+    _cancelTokenRetry();
+    _isTokenRetryRunning = false;
+    _registeredFcmToken = null;
+    _registeredAccessToken = null;
     _processedNotificationIds.clear();
     await FcmApiService.unregisterFcmToken();
     await _fcm.deleteToken();
@@ -3244,6 +3461,21 @@ class NotificationService {
   void dispose() {
     disconnectWebSocket();
     _cleanupTimer?.cancel();
+    _cleanupTimer = null;
+    _cancelTokenRetry();
+    _isTokenRetryRunning = false;
+    _tokenRefreshSubscription?.cancel();
+    _tokenRefreshSubscription = null;
+    _foregroundMessageSubscription?.cancel();
+    _foregroundMessageSubscription = null;
+    _initializingFuture = null;
+    _inFlightTokenFuture = null;
+    _inFlightSyncFuture = null;
+    _registeredFcmToken = null;
+    _registeredAccessToken = null;
+    _isLocalNotificationsInitialized = false;
+    _isFcmInitialized = false;
+    _hasRequestedNotificationPermission = false;
   }
 }
 

@@ -69,8 +69,8 @@ class UserProvider with ChangeNotifier {
   bool get isInitialLoadComplete => _isInitialLoadComplete;
 
   // ─── Profile Posts Cache ──────────────────────────────────────
-  Map<String, List<UserPostModel>> cachedThingsPostsMap = {};
-  Map<String, List<UserPostModel>> cachedImagesPostsMap = {};
+  Map<String, List<UserPostModel>> cachedPostsMap = {};
+  Map<String, List<UserPostModel>> cachedPollsMap = {};
   Map<String, int> cachedTotalPollsCountMap = {};
 
   // ─── 6-Hour Poll Hide Timer Session ───────────────────────────
@@ -306,32 +306,21 @@ class UserProvider with ChangeNotifier {
 
     final currentUsername = username!;
 
-    if (cachedThingsPostsMap.containsKey(currentUsername) &&
-        cachedImagesPostsMap.containsKey(currentUsername)) {
+    if (cachedPostsMap.containsKey(currentUsername) &&
+        cachedPollsMap.containsKey(currentUsername)) {
       return; // Already cached
     }
 
     try {
       final response = await apiService.fetchUserPostsResponse(currentUsername, page: 1);
       final results = response.results;
-      cachedThingsPostsMap[currentUsername] = results.where((post) {
-        if (post.polls.isEmpty) return false;
-        return post.polls.every(
-          (poll) =>
-              poll.options.every(
-                (o) => o.text != null && o.text!.isNotEmpty && o.image == null,
-              ),
-        );
-      }).toList();
+      cachedPostsMap[currentUsername] = results
+          .where((post) => post.polls.isEmpty && post.hasPostContent)
+          .toList();
 
-      cachedImagesPostsMap[currentUsername] = results.where((post) {
-        final isPolzetAi = post.user.trim().toLowerCase() == 'polzet_ai';
-        return (isPolzetAi && post.images.isNotEmpty) ||
-            post.images.isNotEmpty ||
-            post.polls.any(
-              (poll) => poll.options.any((o) => o.image != null),
-            );
-      }).toList();
+      cachedPollsMap[currentUsername] = results
+          .where((post) => post.polls.isNotEmpty)
+          .toList();
 
       cachedTotalPollsCountMap[currentUsername] = response.count;
       notifyListeners();
@@ -759,8 +748,8 @@ class UserProvider with ChangeNotifier {
     cachedRechaseCount = null;
     chase_list = [];
     rechase_list = [];
-    cachedThingsPostsMap.clear();
-    cachedImagesPostsMap.clear();
+    cachedPostsMap.clear();
+    cachedPollsMap.clear();
     cachedTotalPollsCountMap.clear();
     cachedInsightsData = null;
     _deletedPostIds.clear();
@@ -769,8 +758,8 @@ class UserProvider with ChangeNotifier {
   void clearUserPostsCache({bool triggerTimer = true}) {
     final currentKey = (username ?? _timerSessionUser)?.trim();
     if (currentKey != null && currentKey.isNotEmpty) {
-      cachedThingsPostsMap.remove(currentKey);
-      cachedImagesPostsMap.remove(currentKey);
+      cachedPostsMap.remove(currentKey);
+      cachedPollsMap.remove(currentKey);
       cachedTotalPollsCountMap.remove(currentKey);
       if (triggerTimer) {
         startPollHideTimer(userKey: currentKey);

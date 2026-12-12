@@ -40,6 +40,9 @@ dependencies:
   image_picker: ^1.2.1
   wechat_assets_picker: ^10.0.0
   wechat_camera_picker: ^4.4.0
+  video_player: ^2.14.1
+  video_trimmer: ^6.0.0
+  visibility_detector: ^0.4.0+2
   
   # Utils
   fluttertoast: ^9.0.0

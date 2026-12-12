@@ -10,12 +10,12 @@ import '../../gen/assets.gen.dart';
 import '../../languages/l10n/generated/app_localizations.dart';
 import '../../mixin/utility_mixins.dart';
 import '../home/home_imports.dart';
-import '../home/new poll/type/new_anonymous_poll.dart';
-import '../home/new poll/type/new_battel_poll.dart';
-import '../home/new poll/type/new_hot_take_poll.dart';
-import '../home/new poll/type/new_image_poll.dart';
-import '../home/new poll/type/new_text_poll.dart';
-import '../home/new poll/type/new_this_or_that.dart';
+import '../home/create/poll/type/new_anonymous_poll.dart';
+import '../home/create/poll/type/new_battel_poll.dart';
+import '../home/create/poll/type/new_hot_take_poll.dart';
+import '../home/create/poll/type/new_image_poll.dart';
+import '../home/create/poll/type/new_text_poll.dart';
+import '../home/create/poll/type/new_this_or_that.dart';
 import 'flow_scaffold.dart';
 
 class FourthStepScreen extends StatefulWidget {

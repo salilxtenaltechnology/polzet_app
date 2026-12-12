@@ -1,14 +1,12 @@
 // ignore_for_file: deprecated_member_use
 
 import 'dart:async';
-import 'dart:io';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:polzet_app/core/constants/app_radius.dart';
 import 'package:polzet_app/mixin/utility_mixins.dart';
-import '../../../api/services/fcm/fcm_service.dart';
 import '../../../api/services/notification/notification_services.dart';
 import '../../../api/api_service.dart';
 import '../../../core/themes/app_text_colors.dart';
@@ -42,18 +40,12 @@ class OtpVerifyScreen extends StatefulWidget {
 
 class _OtpVerifyScreenState extends State<OtpVerifyScreen> with UtilityMixin {
   bool _isResending = false;
-  static const int _otpLength = 6;
+  int get _otpLength => widget.isMobile ? 4 : 6;
   Timer? _resendTimer;
   int _secondsRemaining = 0;
 
-  final List<TextEditingController> _controllers = List.generate(
-    _otpLength,
-    (_) => TextEditingController(),
-  );
-  final List<FocusNode> _focusNodes = List.generate(
-    _otpLength,
-    (_) => FocusNode(),
-  );
+  late final List<TextEditingController> _controllers;
+  late final List<FocusNode> _focusNodes;
 
   String _otpError = '';
   bool _isVerifying = false;
@@ -236,6 +228,8 @@ class _OtpVerifyScreenState extends State<OtpVerifyScreen> with UtilityMixin {
   @override
   void initState() {
     super.initState();
+    _controllers = List.generate(_otpLength, (_) => TextEditingController());
+    _focusNodes = List.generate(_otpLength, (_) => FocusNode());
     for (int i = 0; i < _otpLength; i++) {
       final idx = i;
       _focusNodes[idx].onKeyEvent = (node, event) {
@@ -277,7 +271,9 @@ class _OtpVerifyScreenState extends State<OtpVerifyScreen> with UtilityMixin {
   // ── Verify ───────────────────────────────────────────────────────────────────
   Future<void> _verifyOtp() async {
     if (_otp.length < _otpLength) {
-      setState(() => _otpError = 'Please enter the complete 6-digit code');
+      setState(
+        () => _otpError = 'Please enter the complete $_otpLength-digit code',
+      );
       return;
     }
 
@@ -327,14 +323,11 @@ class _OtpVerifyScreenState extends State<OtpVerifyScreen> with UtilityMixin {
             );
             await SharedPrefService.setString('email', user['email'] ?? '');
 
-            await NotificationService().initialize();
-            await NotificationService().connectToWebSocket(accessToken);
-
-            final fcmToken = await NotificationService().getFCMToken();
-            if (fcmToken != null) {
-              final platform = Platform.isAndroid ? 'android' : 'ios';
-              await FcmApiService.registerFcmToken(fcmToken, platform);
-            }
+            unawaited(
+              NotificationService().initialize().catchError(
+                (e) => debugPrint('⚠️ NotificationService init error: $e'),
+              ),
+            );
 
             final dynamic isNewUserRaw =
                 data['is_new_user'] ?? user['is_new_user'];
@@ -421,7 +414,7 @@ class _OtpVerifyScreenState extends State<OtpVerifyScreen> with UtilityMixin {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const SizedBox(height: 80),
+              const SizedBox(height: 50),
               Text(
                 widget.isMobile ? 'Verify your number' : 'Verify your email',
                 style: AppTextStyles.subSectionHeading.copyWith(
@@ -442,7 +435,7 @@ class _OtpVerifyScreenState extends State<OtpVerifyScreen> with UtilityMixin {
                     height: 1.4,
                   ),
                   children: [
-                    const TextSpan(text: 'Enter the 6-digit code sent to '),
+                    TextSpan(text: 'Enter the $_otpLength-digit code sent to '),
                     TextSpan(
                       text: widget.maskedContact,
                       style: AppTextStyles.bodyText.copyWith(
@@ -459,8 +452,18 @@ class _OtpVerifyScreenState extends State<OtpVerifyScreen> with UtilityMixin {
 
               // ── OTP boxes ─────────────────────────────────────────────────────
               Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: List.generate(_otpLength, (i) => _buildOtpBox(i)),
+                mainAxisAlignment: widget.isMobile
+                    ? MainAxisAlignment.start
+                    : MainAxisAlignment.spaceBetween,
+                children: List.generate(_otpLength, (i) {
+                  if (!widget.isMobile) return _buildOtpBox(i);
+                  return Padding(
+                    padding: EdgeInsets.only(
+                      right: i < _otpLength - 1 ? 16 : 0,
+                    ),
+                    child: _buildOtpBox(i),
+                  );
+                }),
               ),
 
               // ── Error ─────────────────────────────────────────────────────────

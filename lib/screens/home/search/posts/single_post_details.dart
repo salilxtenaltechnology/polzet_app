@@ -32,13 +32,14 @@ import '../../../../widgets/loader.dart';
 import '../../../../core/utils/bottomsheet_util.dart';
 import '../../../../core/utils/like_util.dart';
 import '../../../../widgets/image/post_images_carousel.dart';
+import '../../../../widgets/video/post_video_player.dart';
 import '../../home feed/rank/result/image/image_result_screen.dart';
 import '../../home feed/rank/result/things/things_result_screen.dart';
 import 'rank/single_post_image_ranking.dart';
 import 'rank/single_post_things_ranking.dart';
 import 'package:polzet_app/data/token/shared_preferences.dart';
 import 'package:polzet_app/gen/assets.gen.dart';
-import '../../new poll/add_new_poll.dart';
+import '../../create/poll/new_poll.dart';
 import '../../../../models/poll/inspired_poll_data.dart';
 
 const _textSecondary = Color(0xFF888888);
@@ -81,6 +82,7 @@ class _SinglePostDetailsState extends State<SinglePostDetails>
 
   Uint8List? _profileImageBytes;
   bool _isLikeLoading = false;
+  bool _isSubmittingSingleVote = false;
 
   @override
   void initState() {
@@ -364,6 +366,8 @@ class _SinglePostDetailsState extends State<SinglePostDetails>
     SinglePostPoll poll,
     dynamic optionId,
   ) async {
+    if (_post == null || _isSubmittingSingleVote) return;
+    _isSubmittingSingleVote = true;
     try {
       final int optId = optionId is int
           ? optionId
@@ -378,10 +382,35 @@ class _SinglePostDetailsState extends State<SinglePostDetails>
         votes: votes,
       );
 
-      if (result['success'] == true) {
+      if (result['success'] == true || result['success'] == 1) {
         if (mounted) {
           setState(() {
             _post?.isPolledByCurrentUser = true;
+
+            final rawTotalVotes = result['data']?['total_votes'];
+            if (rawTotalVotes is num) {
+              poll.totalVotes = rawTotalVotes.toInt().toString();
+            } else {
+              final currentVotes = int.tryParse(poll.totalVotes) ?? 0;
+              poll.totalVotes = (currentVotes + 1).toString();
+            }
+
+            final responseOptions = result['data']?['options'];
+            if (responseOptions is List && responseOptions.isNotEmpty) {
+              for (final optionData in responseOptions) {
+                if (optionData is! Map) continue;
+                final rawId = optionData['option_id'];
+                if (rawId == null) continue;
+                final pct =
+                    (optionData['percentage'] as num?)?.toDouble() ?? 0.0;
+
+                for (var option in poll.options) {
+                  if (option.id.toString() == rawId.toString()) {
+                    option.percentage = pct;
+                  }
+                }
+              }
+            }
           });
         }
         showToast(message: 'Vote submitted successfully!');
@@ -394,6 +423,8 @@ class _SinglePostDetailsState extends State<SinglePostDetails>
       }
     } catch (e) {
       showToast(message: 'An error occurred. Please try again.');
+    } finally {
+      _isSubmittingSingleVote = false;
     }
   }
 
@@ -2019,14 +2050,61 @@ class _SinglePostDetailsState extends State<SinglePostDetails>
               ),
             ),
           ],
-          if (post.polls.isEmpty) ...[
-            if (post.images.isNotEmpty) ...[
-              Padding(
-                padding: EdgeInsets.fromLTRB(10.w, 4.h, 10.w, 6.h),
-                child: PostImagesCarousel(images: post.images),
+          if (post.polls.isEmpty && post.images.isNotEmpty) ...[
+            Padding(
+              padding: EdgeInsets.fromLTRB(10.w, 4.h, 10.w, 6.h),
+              child: PostImagesCarousel(images: post.images),
+            ),
+          ],
+          if (post.video != null && post.video!.hasVideoContent) ...[
+            Padding(
+              padding: EdgeInsets.fromLTRB(10.w, 4.h, 10.w, 6.h),
+              child: PostVideoPlayer(
+                video: post.video!,
+                postId: post.id,
+                userId: post.user.uuid,
+                username: post.user.username,
+                displayName: () {
+                  final full = '${post.firstName} ${post.lastName}'.trim();
+                  return full.isNotEmpty ? full : post.user.username;
+                }(),
+                userProfileImage: post.user.profileImage.isNotEmpty
+                    ? post.user.profileImage
+                    : post.profileImage,
+                description: post.description,
+                followingStatus: post.followingStatus,
+                initialIsLiked: _isLiked,
+                initialLikesCount: _likesCount,
+                initialCommentsCount: _commentsCount,
+                initialSharesCount: _sharesCount,
+                initialInspiredCount:
+                    _inspiredCount > 0 ? _inspiredCount : post.inspiredCount,
+                initialIsSaved: _isSaved,
+                fitFeedResolution: true,
+                onLikeChanged: (newIsLiked, newLikesCount) {
+                  if (!mounted) return;
+                  setState(() {
+                    _isLiked = newIsLiked;
+                    _likesCount = newLikesCount;
+                  });
+                  _refreshLikedUsersQuietly(post.id.toString());
+                },
+                onCommentsCountChanged: (newCount) {
+                  if (!mounted) return;
+                  setState(() {
+                    _commentsCount = newCount;
+                  });
+                },
+                onSaveChanged: (newIsSaved) {
+                  if (!mounted) return;
+                  setState(() {
+                    _isSaved = newIsSaved;
+                  });
+                },
               ),
-            ],
-          ] else ...[
+            ),
+          ],
+          if (post.polls.isNotEmpty) ...[
             SizedBox(height: 5.h),
             ...post.polls.asMap().entries.map((entry) {
               final index = entry.key;
@@ -3164,7 +3242,7 @@ class _SinglePostDetailsState extends State<SinglePostDetails>
 
               navigationPush(
                 context,
-                AddNewPoll(
+                NewPoll(
                   inspiredData: InspiredPollData.fromSinglePost(post),
                   inspiredPostId: post.id,
                 ),

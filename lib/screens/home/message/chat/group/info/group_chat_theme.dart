@@ -5,12 +5,12 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:provider/provider.dart';
 import 'package:polzet_app/api/api_service.dart';
 import 'package:polzet_app/models/chat/chat_theme_item.dart';
-import 'package:polzet_app/provider/group_chat_provider.dart';
 import 'package:polzet_app/widgets/appbar/common_appbar.dart';
 import 'package:polzet_app/widgets/button/primary_button.dart';
 import 'package:polzet_app/widgets/show_toast.dart';
 
 import '../../../../../../languages/l10n/generated/app_localizations.dart';
+import '../../../../../../provider/chat/group_chat_provider.dart';
 
 export 'package:polzet_app/models/chat/chat_theme_item.dart';
 

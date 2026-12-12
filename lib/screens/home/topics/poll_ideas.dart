@@ -18,12 +18,12 @@ import '../../../widgets/appbar/common_appbar.dart';
 import '../../../widgets/image/app_cached_network_image.dart';
 import '../../../widgets/shimmer/topic_card_shimmer.dart';
 import '../../../widgets/tabbar/indicatore_animation.dart';
-import '../new poll/type/new_anonymous_poll.dart';
-import '../new poll/type/new_battel_poll.dart';
-import '../new poll/type/new_hot_take_poll.dart';
-import '../new poll/type/new_image_poll.dart';
-import '../new poll/type/new_text_poll.dart';
-import '../new poll/type/new_this_or_that.dart';
+import '../create/poll/type/new_anonymous_poll.dart';
+import '../create/poll/type/new_battel_poll.dart';
+import '../create/poll/type/new_hot_take_poll.dart';
+import '../create/poll/type/new_image_poll.dart';
+import '../create/poll/type/new_text_poll.dart';
+import '../create/poll/type/new_this_or_that.dart';
 
 class PollIdeas extends StatefulWidget {
   const PollIdeas({super.key});

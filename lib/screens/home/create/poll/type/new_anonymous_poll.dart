@@ -13,27 +13,30 @@ import 'package:path/path.dart' as path;
 import 'package:polzet_app/core/constants/feather_icons_compat.dart';
 import 'package:provider/provider.dart';
 
-import '../../../../api/api_service.dart';
-import '../../../../api/app_api.dart';
-import '../../../../api/services/image/image_picker_service.dart';
-import '../../../../core/constants/app_colors.dart';
-import '../../../../core/constants/app_radius.dart';
-import '../../../../core/themes/app_text_colors.dart';
-import '../../../../core/themes/app_text_styles.dart';
-import '../../../../data/token/shared_preferences.dart';
-import '../../../../gen/assets.gen.dart';
-import '../../../../languages/l10n/generated/app_localizations.dart';
-import '../../../../models/poll/inspired_poll_data.dart';
-import '../../../../provider/user_provider.dart';
-import '../../../../widgets/appbar/common_appbar.dart';
-import '../../../../widgets/banner/ai_generation_limit_banner.dart';
-import '../../../../widgets/button/generate_question_button.dart';
-import '../../../../widgets/button/generate_option_button.dart';
-import '../../../../widgets/custom_text_styles.dart';
-import '../../../../widgets/dotted_border/dotted_border.dart';
-import '../../../../widgets/loader.dart';
-import '../../../../widgets/show_toast.dart';
-import '../../../../widgets/text_field/secondry_textfield.dart';
+import '../../../../../api/api_service.dart';
+import '../../../../../api/app_api.dart';
+import '../../../../../api/services/image/image_picker_service.dart';
+import '../../../../../core/constants/app_colors.dart';
+import '../../../../../core/constants/app_radius.dart';
+import '../../../../../core/themes/app_text_colors.dart';
+import '../../../../../core/themes/app_text_styles.dart';
+import '../../../../../data/token/shared_preferences.dart';
+import '../../../../../gen/assets.gen.dart';
+import '../../../../../languages/l10n/generated/app_localizations.dart';
+import '../../../../../models/poll/inspired_poll_data.dart';
+import '../../../../../provider/user_provider.dart';
+import '../../../../../widgets/appbar/common_appbar.dart';
+import '../../../../../widgets/banner/ai_generation_limit_banner.dart';
+import '../../../../../widgets/button/generate_question_button.dart';
+import '../../../../../widgets/button/generate_option_button.dart';
+import '../../../../../widgets/button/generate_description_button.dart';
+import '../../../../../widgets/custom_text_styles.dart';
+import '../../../../../widgets/dotted_border/dotted_border.dart';
+import '../../../../../widgets/loader.dart';
+import '../../../../../widgets/show_toast.dart';
+import '../../../../../widgets/text_field/secondry_textfield.dart';
+import '../../../../../mixin/utility_mixins.dart';
+import '../share/share_poll_screen.dart';
 import '../widgets/inspired_poll_card.dart';
 import '../widgets/poll_keyboard_dismiss_wrapper.dart';
 
@@ -59,7 +62,7 @@ class NewAnonymousPoll extends StatefulWidget {
   State<NewAnonymousPoll> createState() => _NewAnonymousPollState();
 }
 
-class _NewAnonymousPollState extends State<NewAnonymousPoll> {
+class _NewAnonymousPollState extends State<NewAnonymousPoll> with UtilityMixin {
   int _currentStep = 0;
   final ScrollController _scrollController = ScrollController();
   final ApiService service = ApiService();
@@ -83,6 +86,8 @@ class _NewAnonymousPollState extends State<NewAnonymousPoll> {
   bool _hasGeneratedQuestion = false;
   bool _isGeneratingOptions = false;
   bool _hasGeneratedOptions = false;
+  bool _isGeneratingDescription = false;
+  bool _hasGeneratedDescription = false;
   bool _isMultiChoice = false;
   String? _selectedCategory;
 
@@ -340,6 +345,130 @@ class _NewAnonymousPollState extends State<NewAnonymousPoll> {
       if (mounted) {
         setState(() {
           _isGeneratingOptions = false;
+        });
+      }
+    }
+  }
+
+  Future<void> generateDescription() async {
+    if (_remainingGenerations <= 0) {
+      showToast(
+        message:
+            'No AI generations left today. Your credits will reset tomorrow.',
+      );
+      return;
+    }
+
+    final question = questionController.text.trim();
+    final options = optionControllers
+        .where((controller) => controller.text.trim().isNotEmpty)
+        .map((controller) => controller.text.trim())
+        .toList();
+
+    if (question.isEmpty) {
+      setState(() {
+        questionErrorText = AppLocalizations.of(context)!.pleaseenteraquestion;
+      });
+      return;
+    }
+
+    setState(() {
+      _isGeneratingDescription = true;
+    });
+
+    try {
+      final descResponse = await service.generateDescription(
+        question: question,
+        options: options,
+      );
+      debugPrint('generateDescription response: $descResponse');
+      _updateAiLimitFromResponse(descResponse);
+
+      final String descriptionText =
+          (descResponse["description"] ?? descResponse["data"]?["description"])
+              ?.toString()
+              .trim() ??
+          '';
+
+      // Automatically generate hashtags after generating description
+      Map<String, dynamic>? hashtagResponse;
+      try {
+        hashtagResponse = await service.generateHashtags(
+          question: question,
+          description: descriptionText,
+        );
+        debugPrint('generateHashtags response: $hashtagResponse');
+        if (hashtagResponse['remaining'] != null ||
+            hashtagResponse['data']?['remaining'] != null) {
+          _updateAiLimitFromResponse(hashtagResponse);
+        }
+      } catch (e) {
+        debugPrint('generateHashtags error: $e');
+      }
+
+      final dynamic rawHashtags =
+          hashtagResponse?['hashtags'] ??
+          hashtagResponse?['data']?['hashtags'] ??
+          hashtagResponse?['tags'] ??
+          hashtagResponse?['data']?['tags'] ??
+          descResponse['hashtags'] ??
+          descResponse['data']?['hashtags'];
+      List<String> hashtagsList = [];
+      if (rawHashtags is List) {
+        for (final item in rawHashtags) {
+          if (item is Map) {
+            final val = (item['name'] ?? item['hashtag'] ?? item['tag'])
+                ?.toString()
+                .trim();
+            if (val != null && val.isNotEmpty) hashtagsList.add(val);
+          } else if (item != null) {
+            final val = item.toString().trim();
+            if (val.isNotEmpty) hashtagsList.add(val);
+          }
+        }
+      } else if (rawHashtags is String) {
+        hashtagsList = rawHashtags
+            .split(RegExp(r'[\s,]+'))
+            .map((e) => e.trim())
+            .where((e) => e.isNotEmpty)
+            .toList();
+      }
+
+      String fullText = descriptionText;
+      if (hashtagsList.isNotEmpty) {
+        final formattedHashtags = hashtagsList
+            .map((h) => h.startsWith('#') ? h : '#$h')
+            .join(' ');
+        if (fullText.isNotEmpty) {
+          fullText = '$fullText\n\n$formattedHashtags';
+        } else {
+          fullText = formattedHashtags;
+        }
+      }
+
+      if (fullText.isNotEmpty) {
+        setState(() {
+          descriptionController.text = fullText;
+          descriptionController.selection = TextSelection.fromPosition(
+            TextPosition(offset: descriptionController.text.length),
+          );
+          _hasGeneratedDescription = true;
+        });
+        showToast(message: 'Description generated!');
+      } else {
+        showToast(
+          message:
+              descResponse['message']?.toString() ??
+              'Failed to generate description',
+        );
+      }
+    } catch (e) {
+      debugPrint('generateDescription error: $e');
+      showToast(message: e.toString().replaceAll('Exception: ', ''));
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isGeneratingDescription = false;
         });
       }
     }
@@ -856,9 +985,70 @@ class _NewAnonymousPollState extends State<NewAnonymousPoll> {
 
         showToast(message: 'New anonymous poll created!');
 
+        final createdQuestion = questionController.text.trim();
+        final createdOptions = optionControllers
+            .map((c) => c.text.trim())
+            .where((t) => t.isNotEmpty)
+            .toList();
+        final createdImages = _images.whereType<File>().toList();
+
+        String? postId;
+        try {
+          final data = response.data;
+          debugPrint('addAnonymousPoll response data: $data');
+          if (data is Map) {
+            final inner = data['data'] is Map
+                ? data['data']
+                : (data['post'] is Map
+                    ? data['post']
+                    : (data['result'] is Map ? data['result'] : data));
+            if (inner is Map) {
+              postId = (inner['id'] ??
+                      inner['uuid'] ??
+                      inner['post_id'] ??
+                      inner['public_id'] ??
+                      data['id'] ??
+                      data['uuid'] ??
+                      data['post_id'])
+                  ?.toString();
+            } else if (data['data'] != null && data['data'] is! List) {
+              postId = data['data'].toString();
+            }
+          }
+        } catch (e) {
+          debugPrint('Error extracting postId: $e');
+        }
+
+        final currentUsername =
+            Provider.of<UserProvider>(context, listen: false).username ?? '';
+
+        questionController.clear();
+        descriptionController.clear();
+        for (final controller in optionControllers) {
+          controller.clear();
+        }
+        for (int i = 0; i < _images.length; i++) {
+          _images[i] = null;
+        }
+        setState(() {
+          _selectedCategory = null;
+          categoryErrorText = '';
+          _currentStep = 0;
+        });
+
         Provider.of<UserProvider>(context, listen: false).clearUserPostsCache();
 
-        Navigator.of(context).pop(true);
+        navigationPushReplacement(
+          context,
+          SharePollScreen(
+            question: createdQuestion,
+            options: createdOptions.isNotEmpty ? createdOptions : null,
+            images: createdImages.isNotEmpty ? createdImages : null,
+            postId: postId,
+            username: currentUsername,
+            pollType: 'anonymous',
+          ),
+        );
       }
     } on DioException catch (e) {
       if (!mounted) return;
@@ -1294,13 +1484,31 @@ class _NewAnonymousPollState extends State<NewAnonymousPoll> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          AppLocalizations.of(context)!.descriptionhashtagsoptional,
-          style: AppTextStyles.bodyText.copyWith(
-            color: txt.title,
-            fontSize: 14,
-            fontWeight: FontWeight.w500,
-          ),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Expanded(
+              child: Text(
+                AppLocalizations.of(context)!.descriptionhashtagsoptional,
+                style: AppTextStyles.bodyText.copyWith(
+                  color: txt.title,
+                  fontSize: 14,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ),
+            SizedBox(
+              height: 30,
+              child: GenerateDescriptionButton(
+                isGenerating: _isGeneratingDescription,
+                hasGenerated: _hasGeneratedDescription,
+                isEnabled: _remainingGenerations > 0,
+                onTap: (_isGeneratingDescription || _remainingGenerations <= 0)
+                    ? null
+                    : generateDescription,
+              ),
+            ),
+          ],
         ),
         SizedBox(height: 7.h),
         SecondryTextfield(

@@ -12,7 +12,7 @@ import 'package:polzet_app/gen/assets.gen.dart';
 import 'package:polzet_app/languages/l10n/generated/app_localizations.dart';
 import 'package:polzet_app/mixin/utility_mixins.dart';
 import 'package:polzet_app/models/public/public_profile_model.dart';
-import 'package:polzet_app/provider/private_chat_provider.dart';
+import 'package:polzet_app/provider/chat/private_chat_provider.dart';
 import 'package:polzet_app/provider/user_provider.dart';
 import 'package:polzet_app/widgets/appbar/common_appbar.dart';
 import 'package:polzet_app/widgets/base64/image_convert.dart';

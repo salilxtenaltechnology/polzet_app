@@ -3,10 +3,93 @@
 import 'package:flutter/material.dart';
 import 'package:share_plus/share_plus.dart';
 import '../../../core/utils/bottomsheet_util.dart';
+import '../../../models/posts/homefeed_posts_model.dart';
+import '../../../models/posts/single_post_model.dart';
+import '../../../models/posts/user_post_model.dart';
+import '../../../models/search/hashtag/hashtag_posts_list_model.dart';
 import '../../../widgets/show_toast.dart';
 import '../link/deeplink_generator_service.dart';
 
 class ShareService {
+  static String _resolveUsername(dynamic post, String? usernameOverride) {
+    final override = usernameOverride?.trim() ?? '';
+    if (override.isNotEmpty) return override;
+    if (post is HomeFeedPost) {
+      final u = post.user.username.trim();
+      if (u.isNotEmpty) return u;
+    } else if (post is SinglePostModel) {
+      final u = post.user.username.trim();
+      if (u.isNotEmpty) return u;
+    } else if (post is UserPostModel) {
+      final u = post.user.trim();
+      if (u.isNotEmpty) return u;
+    } else if (post is HashtagPostModel) {
+      final u = post.user.username.trim();
+      if (u.isNotEmpty) return u;
+    } else if (post is Map) {
+      final userMap = post['user'];
+      if (userMap is Map && userMap['username'] != null) {
+        final u = userMap['username'].toString().trim();
+        if (u.isNotEmpty) return u;
+      }
+      final u = post['user']?.toString().trim() ?? '';
+      if (u.isNotEmpty) return u;
+    }
+    try {
+      final u = post?.user?.username?.toString().trim() ?? '';
+      if (u.isNotEmpty) return u;
+    } catch (_) {}
+    return 'user';
+  }
+
+  static String _resolvePostId(dynamic post) {
+    if (post is Map) {
+      final id = (post['id'] ?? post['uuid'] ?? '').toString().trim();
+      if (id.isNotEmpty) return id;
+    }
+    try {
+      final id = post?.id?.toString().trim() ?? '';
+      if (id.isNotEmpty) return id;
+    } catch (_) {}
+    return '0';
+  }
+
+  static bool _isVideoPost(dynamic post, {bool isVideo = false}) {
+    if (isVideo) return true;
+    if (post == null) return false;
+    if (post is HomeFeedPost) {
+      return post.video?.hasVideoContent ?? false;
+    }
+    if (post is SinglePostModel) {
+      return post.video?.hasVideoContent ?? false;
+    }
+    if (post is UserPostModel) {
+      return (post.video?.hasVideoContent ?? false) ||
+          post.postType.trim().toLowerCase() == 'video';
+    }
+    if (post is Map) {
+      final rawVideo = post['video'];
+      if (rawVideo is Map) {
+        return HomeFeedVideo.fromJson(
+          Map<String, dynamic>.from(rawVideo),
+        ).hasVideoContent;
+      }
+      final postType = post['post_type']?.toString().trim().toLowerCase();
+      return postType == 'video';
+    }
+    return false;
+  }
+
+  static String _buildPostShareLink(
+    String username,
+    String postId, {
+    required bool isVideoPost,
+  }) {
+    return isVideoPost
+        ? DeepLinkService.generateFlicksLink(username, postId)
+        : DeepLinkService.generatePostLink(username, postId);
+  }
+
   /// Share a post with deep link
   ///
   /// [post] - Post object to share
@@ -16,11 +99,16 @@ class ShareService {
     required BuildContext context,
     String? usernameOverride,
     Function(int)? onShareSuccess,
+    bool isVideo = false,
   }) async {
     try {
-      final username = usernameOverride ?? post.user?.username ?? 'user';
-      final postId = post.id?.toString() ?? '0';
-      final link = DeepLinkService.generatePostLink(username, postId);
+      final username = _resolveUsername(post, usernameOverride);
+      final postId = _resolvePostId(post);
+      final link = _buildPostShareLink(
+        username,
+        postId,
+        isVideoPost: _isVideoPost(post, isVideo: isVideo),
+      );
       BottomSheetUtils.showShareBottomSheet(
         context: context,
         shareLink: link,
@@ -123,11 +211,17 @@ class ShareService {
     dynamic post, {
     required String customMessage,
     required BuildContext context,
+    String? usernameOverride,
+    bool isVideo = false,
   }) async {
     try {
-      final username = post.user?.username ?? 'user';
-      final postId = post.id?.toString() ?? '0';
-      final link = DeepLinkService.generatePostLink(username, postId);
+      final username = _resolveUsername(post, usernameOverride);
+      final postId = _resolvePostId(post);
+      final link = _buildPostShareLink(
+        username,
+        postId,
+        isVideoPost: _isVideoPost(post, isVideo: isVideo),
+      );
 
       final shareText =
           '''

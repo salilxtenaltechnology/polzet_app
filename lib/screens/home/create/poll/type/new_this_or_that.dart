@@ -12,30 +12,32 @@ import 'package:http_parser/http_parser.dart';
 import 'package:path/path.dart' as path;
 import 'package:provider/provider.dart';
 
-import '../../../../api/api_service.dart';
-import '../../../../api/app_api.dart';
-import '../../../../api/services/image/image_picker_service.dart';
-import '../../../../core/constants/app_colors.dart';
-import '../../../../core/constants/app_radius.dart';
-import '../../../../core/themes/app_text_colors.dart';
-import '../../../../core/themes/app_text_styles.dart';
-import '../../../../data/token/shared_preferences.dart';
-import '../../../../gen/assets.gen.dart';
-import '../../../../languages/l10n/generated/app_localizations.dart';
-import '../../../../provider/user_provider.dart';
-import '../../../../widgets/appbar/common_appbar.dart';
-import '../../../../widgets/banner/ai_generation_limit_banner.dart';
-import '../../../../widgets/button/generate_question_button.dart';
-import '../../../../models/poll/inspired_poll_data.dart';
-import '../../../../widgets/custom_text_styles.dart';
-import '../../../../widgets/dotted_border/dotted_border.dart';
-import '../../../../widgets/loader.dart';
-import '../../../../widgets/show_toast.dart';
-import '../../../../widgets/text_field/secondry_textfield.dart';
+import '../../../../../api/api_service.dart';
+import '../../../../../api/app_api.dart';
+import '../../../../../api/services/image/image_picker_service.dart';
+import '../../../../../core/constants/app_colors.dart';
+import '../../../../../core/constants/app_radius.dart';
+import '../../../../../core/themes/app_text_colors.dart';
+import '../../../../../core/themes/app_text_styles.dart';
+import '../../../../../data/token/shared_preferences.dart';
+import '../../../../../gen/assets.gen.dart';
+import '../../../../../languages/l10n/generated/app_localizations.dart';
+import '../../../../../provider/user_provider.dart';
+import '../../../../../models/poll/inspired_poll_data.dart';
+import '../../../../../widgets/appbar/common_appbar.dart';
+import '../../../../../widgets/banner/ai_generation_limit_banner.dart';
+import '../../../../../widgets/button/generate_question_button.dart';
+import '../../../../../widgets/custom_text_styles.dart';
+import '../../../../../widgets/dotted_border/dotted_border.dart';
+import '../../../../../widgets/loader.dart';
+import '../../../../../widgets/show_toast.dart';
+import '../../../../../widgets/text_field/secondry_textfield.dart';
+import '../../../../../mixin/utility_mixins.dart';
+import '../share/share_poll_screen.dart';
 import '../widgets/inspired_poll_card.dart';
 import '../widgets/poll_keyboard_dismiss_wrapper.dart';
 
-class NewBattelPoll extends StatefulWidget {
+class NewThisOrThat extends StatefulWidget {
   final String? initialQuestion;
   final String? initialDescription;
   final List<String>? initialOptions;
@@ -43,7 +45,7 @@ class NewBattelPoll extends StatefulWidget {
   final InspiredPollData? inspiredData;
   final String? inspiredPostId;
 
-  const NewBattelPoll({
+  const NewThisOrThat({
     super.key,
     this.initialQuestion,
     this.initialDescription,
@@ -54,10 +56,10 @@ class NewBattelPoll extends StatefulWidget {
   });
 
   @override
-  State<NewBattelPoll> createState() => _NewBattelPollState();
+  State<NewThisOrThat> createState() => _NewThisOrThatState();
 }
 
-class _NewBattelPollState extends State<NewBattelPoll> {
+class _NewThisOrThatState extends State<NewThisOrThat> with UtilityMixin {
   int _currentStep = 0;
   final ScrollController _scrollController = ScrollController();
   final ApiService service = ApiService();
@@ -67,7 +69,8 @@ class _NewBattelPollState extends State<NewBattelPoll> {
   final TextEditingController label2Controller = TextEditingController();
   final FocusNode questionFocusNode = FocusNode();
 
-  final List<File?> _images = [null, null];
+  List<File> _selectedImages = [];
+  static const int maxImages = 2;
   bool isLoading = false;
   final _dio = Dio();
 
@@ -167,9 +170,6 @@ class _NewBattelPollState extends State<NewBattelPoll> {
     if (widget.initialDescription != null &&
         widget.initialDescription!.trim().isNotEmpty) {
       descriptionController.text = widget.initialDescription!;
-    }
-    if (widget.initialVotingType != null &&
-        widget.initialVotingType!.trim().isNotEmpty) {
     }
     if (widget.initialOptions != null && widget.initialOptions!.isNotEmpty) {
       if (widget.initialOptions!.isNotEmpty) {
@@ -297,47 +297,30 @@ class _NewBattelPollState extends State<NewBattelPoll> {
     super.dispose();
   }
 
-  Future<void> _pickMultiImages(int index) async {
+  Future<void> _pickImages() async {
     try {
-      int otherSelectedCount = 0;
-      for (int i = 0; i < _images.length; i++) {
-        if (i != index && _images[i] != null) {
-          otherSelectedCount++;
-        }
-      }
-      final int allowedMaxImages = (2 - otherSelectedCount).clamp(1, 2);
+      final int remaining = maxImages - _selectedImages.length;
+      if (remaining <= 0) return;
 
       final List<File>? pickedFiles = await ImagePickerService.pickMultiImages(
         context: context,
-        maxImages: allowedMaxImages,
+        maxImages: remaining,
         allowCamera: true,
       );
 
       if (pickedFiles != null && pickedFiles.isNotEmpty && mounted) {
         setState(() {
-          if (pickedFiles.length >= 2) {
-            _images[0] = pickedFiles[0];
-            _images[1] = pickedFiles[1];
-          } else {
-            _images[index] = pickedFiles[0];
+          _selectedImages.addAll(pickedFiles);
+          if (_selectedImages.length > maxImages) {
+            _selectedImages = _selectedImages.sublist(0, maxImages);
           }
-          imageErrorText = '';
+          if (imageErrorText.isNotEmpty) {
+            imageErrorText = '';
+          }
         });
       }
     } catch (e) {
       showToast(message: 'Error picking images: ${e.toString()}');
-    }
-  }
-
-  Future<void> _cropSingleImage(int index) async {
-    if (index < 0 || index >= _images.length || _images[index] == null) return;
-
-    final croppedFile = await ImagePickerService.cropImage(_images[index]!);
-    if (croppedFile != null && mounted) {
-      setState(() {
-        _images[index] = croppedFile;
-        imageErrorText = '';
-      });
     }
   }
 
@@ -409,7 +392,7 @@ class _NewBattelPollState extends State<NewBattelPoll> {
                   ),
                   onTap: () {
                     Navigator.pop(context);
-                    _pickMultiImages(index);
+                    _replaceSingleImage(index);
                   },
                 ),
               ),
@@ -438,11 +421,43 @@ class _NewBattelPollState extends State<NewBattelPoll> {
     );
   }
 
+  Future<void> _cropSingleImage(int index) async {
+    if (index < 0 || index >= _selectedImages.length) return;
+
+    final croppedFile = await ImagePickerService.cropImage(
+      _selectedImages[index],
+    );
+    if (croppedFile != null && mounted) {
+      setState(() {
+        _selectedImages[index] = croppedFile;
+      });
+    }
+  }
+
+  Future<void> _replaceSingleImage(int index) async {
+    try {
+      final List<File>? pickedFiles = await ImagePickerService.pickMultiImages(
+        context: context,
+        maxImages: 1,
+        allowCamera: true,
+      );
+
+      if (pickedFiles != null && pickedFiles.isNotEmpty && mounted) {
+        setState(() {
+          _selectedImages[index] = pickedFiles[0];
+        });
+      }
+    } catch (e) {
+      showToast(message: 'Error replacing image: ${e.toString()}');
+    }
+  }
+
   void _removeImage(int index) {
-    setState(() {
-      _images[index] = null;
-      imageErrorText = '';
-    });
+    if (index >= 0 && index < _selectedImages.length) {
+      setState(() {
+        _selectedImages.removeAt(index);
+      });
+    }
   }
 
   bool _validateStep1() {
@@ -466,77 +481,24 @@ class _NewBattelPollState extends State<NewBattelPoll> {
 
     final bool hasLabel1 = label1Controller.text.trim().isNotEmpty;
     final bool hasLabel2 = label2Controller.text.trim().isNotEmpty;
-    final bool hasImage1 = _images[0] != null;
-    final bool hasImage2 = _images[1] != null;
 
-    if (!hasLabel1 && !hasLabel2 && !hasImage1 && !hasImage2) {
-      setState(() {
-        imageErrorText = AppLocalizations.of(context)!.pleaseenterlabelorselectimage;
-      });
-      hasError = true;
-    } else if (hasLabel1 && hasLabel2 && hasImage1 && hasImage2) {
-      // 2 image and label -> valid
-    } else if (hasLabel1 && hasLabel2 && !hasImage1 && !hasImage2) {
-      // 2 label -> valid
-    } else if (!hasLabel1 && !hasLabel2 && hasImage1 && hasImage2) {
-      // 2 image -> valid
-    } else if (hasLabel1 && !hasImage1 && !hasLabel2 && hasImage2) {
-      // 1 label 1 image -> not allow
-      setState(() {
-        imageErrorText =
-            AppLocalizations.of(context)!.mismatchedoptionsoneoptionwithtextonlyandonewithimageonlyisnotallowed;
-      });
-      hasError = true;
-    } else if (!hasLabel1 && hasImage1 && hasLabel2 && !hasImage2) {
-      // 1 label 1 image -> not allow
-      setState(() {
-        imageErrorText =
-            AppLocalizations.of(context)!.mismatchedoptionsoneoptionwithtextonlyandonewithimageonlyisnotallowed;
-      });
-      hasError = true;
-    } else if (hasLabel1 && hasLabel2 && (hasImage1 != hasImage2)) {
-      // 2 label 1 image
-      setState(() {
-        imageErrorText = AppLocalizations.of(context)!.pleaseselectimage;
-      });
-      hasError = true;
-    } else if (hasImage1 && hasImage2 && (hasLabel1 != hasLabel2)) {
-      // 2 image 1 label
-      setState(() {
-        if (!hasLabel1) {
+    if (_selectedImages.isNotEmpty) {
+      if (!hasLabel1) {
+        setState(() {
           label1ErrorText = AppLocalizations.of(context)!.pleaseenterlabel;
-        }
-        if (!hasLabel2) {
+        });
+        hasError = true;
+      }
+      if (_selectedImages.length > 1 && !hasLabel2) {
+        setState(() {
           label2ErrorText = AppLocalizations.of(context)!.pleaseenterlabel;
-        }
-      });
-      hasError = true;
-    } else if (!hasImage1 && !hasImage2 && (hasLabel1 != hasLabel2)) {
-      // 1 label blank (no images at all)
+        });
+        hasError = true;
+      }
+    }
+    if (_selectedImages.length < maxImages) {
       setState(() {
-        if (!hasLabel1) {
-          label1ErrorText = AppLocalizations.of(context)!.pleaseenterlabel;
-        }
-        if (!hasLabel2) {
-          label2ErrorText = AppLocalizations.of(context)!.pleaseenterlabel;
-        }
-      });
-      hasError = true;
-    } else if (!hasLabel1 && !hasLabel2 && (hasImage1 != hasImage2)) {
-      // 1 image blank (no labels at all)
-      setState(() {
-        imageErrorText = AppLocalizations.of(context)!.pleaseselectimage;
-      });
-      hasError = true;
-    } else {
-      // One option has both image + label, and the other is empty
-      setState(() {
-        if (!hasLabel1 && !hasImage1) {
-          label1ErrorText = AppLocalizations.of(context)!.pleaseenterlabel;
-        }
-        if (!hasLabel2 && !hasImage2) {
-          label2ErrorText = AppLocalizations.of(context)!.pleaseenterlabel;
-        }
+        imageErrorText = AppLocalizations.of(context)!.pleaseselecttwoimages;
       });
       hasError = true;
     }
@@ -555,7 +517,7 @@ class _NewBattelPollState extends State<NewBattelPoll> {
     }
   }
 
-  Future<void> _createBattlePoll() async {
+  Future<void> _createThisOrThatPoll() async {
     setState(() {
       questionErrorText = '';
       imageErrorText = '';
@@ -590,7 +552,7 @@ class _NewBattelPollState extends State<NewBattelPoll> {
       formData.fields.addAll([
         MapEntry('question', questionController.text.trim()),
         MapEntry('description', descriptionController.text.trim()),
-        const MapEntry('poll_type', 'battle'),
+        const MapEntry('poll_type', 'this_or_that'),
         const MapEntry('voting_type', 'single_choice'),
         const MapEntry('max_options', '1'),
       ]);
@@ -615,26 +577,22 @@ class _NewBattelPollState extends State<NewBattelPoll> {
         MapEntry('poll_options', label2Controller.text.trim()),
       );
 
-      // Add images and their indices if selected
+      // Add images and their indices
       final List<int> indices = [];
-      for (int i = 0; i < _images.length; i++) {
-        final imageFile = _images[i];
-        if (imageFile != null) {
-          final String ext = path.extension(imageFile.path).toLowerCase();
-          final String subType = ext.startsWith('.')
-              ? ext.substring(1)
-              : 'jpeg';
-          final multipartFile = await MultipartFile.fromFile(
-            imageFile.path,
-            filename: path.basename(imageFile.path),
-            contentType: MediaType(
-              'image',
-              subType == 'jpg' ? 'jpeg' : (subType.isEmpty ? 'jpeg' : subType),
-            ),
-          );
-          formData.files.add(MapEntry('images', multipartFile));
-          indices.add(i);
-        }
+      for (int i = 0; i < _selectedImages.length; i++) {
+        final imageFile = _selectedImages[i];
+        final String ext = path.extension(imageFile.path).toLowerCase();
+        final String subType = ext.startsWith('.') ? ext.substring(1) : 'jpeg';
+        final multipartFile = await MultipartFile.fromFile(
+          imageFile.path,
+          filename: path.basename(imageFile.path),
+          contentType: MediaType(
+            'image',
+            subType == 'jpg' ? 'jpeg' : (subType.isEmpty ? 'jpeg' : subType),
+          ),
+        );
+        formData.files.add(MapEntry('images', multipartFile));
+        indices.add(i);
       }
       if (indices.isNotEmpty) {
         formData.fields.add(MapEntry('image_indices', jsonEncode(indices)));
@@ -648,9 +606,70 @@ class _NewBattelPollState extends State<NewBattelPoll> {
 
       if (response.statusCode == 200 || response.statusCode == 201) {
         if (!mounted) return;
-        showToast(message: 'New battle poll created!');
+        showToast(message: 'New this or that poll created!');
+
+        final createdQuestion = questionController.text.trim();
+        final label1 = label1Controller.text.trim();
+        final label2 = label2Controller.text.trim();
+        final createdOptions = <String>[label1, label2];
+        final createdImages = List<File>.from(_selectedImages);
+
+        String? postId;
+        try {
+          final data = response.data;
+          debugPrint('createThisOrThatPoll response data: $data');
+          if (data is Map) {
+            final inner = data['data'] is Map
+                ? data['data']
+                : (data['post'] is Map
+                    ? data['post']
+                    : (data['result'] is Map ? data['result'] : data));
+            if (inner is Map) {
+              postId = (inner['id'] ??
+                      inner['uuid'] ??
+                      inner['post_id'] ??
+                      inner['public_id'] ??
+                      data['id'] ??
+                      data['uuid'] ??
+                      data['post_id'])
+                  ?.toString();
+            } else if (data['data'] != null && data['data'] is! List) {
+              postId = data['data'].toString();
+            }
+          }
+        } catch (e) {
+          debugPrint('Error extracting postId: $e');
+        }
+
+        final currentUsername =
+            Provider.of<UserProvider>(context, listen: false).username ?? '';
+
+        questionController.clear();
+        descriptionController.clear();
+        label1Controller.clear();
+        label2Controller.clear();
+        setState(() {
+          _selectedImages.clear();
+          _selectedCategory = null;
+          categoryErrorText = '';
+          _currentStep = 0;
+        });
+
         Provider.of<UserProvider>(context, listen: false).clearUserPostsCache();
-        Navigator.of(context).pop(response.data);
+
+        navigationPushReplacement(
+          context,
+          SharePollScreen(
+            question: createdQuestion,
+            options: createdOptions.any((opt) => opt.isNotEmpty)
+                ? createdOptions
+                : null,
+            images: createdImages.isNotEmpty ? createdImages : null,
+            postId: postId,
+            username: currentUsername,
+            pollType: 'this_or_that',
+          ),
+        );
       }
     } on DioException catch (e) {
       if (!mounted) return;
@@ -683,7 +702,7 @@ class _NewBattelPollState extends State<NewBattelPoll> {
       child: Scaffold(
         backgroundColor: Theme.of(context).colorScheme.background,
         appBar: CommonAppBar(
-          title: AppLocalizations.of(context)!.startabattle,
+          title: AppLocalizations.of(context)!.createthisorthat,
           onBack: () {
             if (_currentStep > 0) {
               setState(() => _currentStep = 0);
@@ -719,11 +738,10 @@ class _NewBattelPollState extends State<NewBattelPoll> {
                     InspiredPollCard(inspiredData: widget.inspiredData!),
                     SizedBox(height: 15.h),
                   ],
-
                   Text(
                     AppLocalizations.of(
                       context,
-                    )!.putcompetitorsheadtoheadandseewhichsidewins,
+                    )!.comparetwochoicesanddiscoverwhatpeopleprefer,
                     style: AppTextStyles.subText.copyWith(
                       fontSize: 14,
                       color: txt.body,
@@ -735,7 +753,7 @@ class _NewBattelPollState extends State<NewBattelPoll> {
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
                       Text(
-                        AppLocalizations.of(context)!.startbattel,
+                        AppLocalizations.of(context)!.askquickly,
                         style: AppTextStyles.bodyText.copyWith(
                           color: txt.title,
                           fontSize: 14,
@@ -776,17 +794,7 @@ class _NewBattelPollState extends State<NewBattelPoll> {
                     ),
                   SizedBox(height: 20.h),
                   _buildCompetitorsSection(context),
-                  SizedBox(height: 12.h),
-                  Text(
-                    AppLocalizations.of(
-                      context,
-                    )!.addtwosimilarimagesegoutfitsplacesfood,
-                    style: AppTextStyles.bodyText.copyWith(
-                      color: txt.muted,
-                      fontSize: 10.5.sp,
-                      fontWeight: FontWeight.w400,
-                    ),
-                  ),
+                  SizedBox(height: 20.h),
                 ],
 
                 // Step 2: Poll Details
@@ -810,7 +818,7 @@ class _NewBattelPollState extends State<NewBattelPoll> {
             child: ElevatedButton(
               onPressed: isLoading
                   ? null
-                  : (_currentStep == 0 ? _onNextStep : _createBattlePoll),
+                  : (_currentStep == 0 ? _onNextStep : _createThisOrThatPoll),
               style: ElevatedButton.styleFrom(
                 backgroundColor: Theme.of(context).colorScheme.primary,
                 disabledBackgroundColor: const Color(0x269B3046),
@@ -853,17 +861,11 @@ class _NewBattelPollState extends State<NewBattelPoll> {
     final bool isStep1Active = _currentStep == 0;
     final bool isStep2Active = _currentStep == 1;
 
-    final bool hasLabel1 = label1Controller.text.trim().isNotEmpty;
-    final bool hasLabel2 = label2Controller.text.trim().isNotEmpty;
-    final bool hasImage1 = _images[0] != null;
-    final bool hasImage2 = _images[1] != null;
-    final bool hasValidCompetitors =
-        (hasLabel1 && hasLabel2 && hasImage1 && hasImage2) ||
-        (hasLabel1 && hasLabel2 && !hasImage1 && !hasImage2) ||
-        (!hasLabel1 && !hasLabel2 && hasImage1 && hasImage2);
-
     final bool isStep1Complete =
-        questionController.text.trim().isNotEmpty && hasValidCompetitors;
+        questionController.text.trim().isNotEmpty &&
+        _selectedImages.length >= maxImages &&
+        label1Controller.text.trim().isNotEmpty &&
+        label2Controller.text.trim().isNotEmpty;
     final bool isStep2Complete =
         _selectedCategory != null && _selectedCategory!.trim().isNotEmpty;
 
@@ -969,7 +971,7 @@ class _NewBattelPollState extends State<NewBattelPoll> {
               ),
               SizedBox(width: 8.w),
               Text(
-                AppLocalizations.of(context)!.polldetails,
+                 AppLocalizations.of(context)!.polldetails,
                 style: AppTextStyles.bodyText.copyWith(
                   fontSize: 14.2,
                   fontWeight: isStep2Active ? FontWeight.w600 : FontWeight.w400,
@@ -1011,7 +1013,6 @@ class _NewBattelPollState extends State<NewBattelPoll> {
       ],
     );
   }
-
 
   Widget _buildCategoryField() {
     final txt = AppTextColors.of(context);
@@ -1155,7 +1156,7 @@ class _NewBattelPollState extends State<NewBattelPoll> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          AppLocalizations.of(context)!.competitors,
+          AppLocalizations.of(context)!.option,
           style: AppTextStyles.bodyText.copyWith(
             color: txt.title,
             fontSize: 14,
@@ -1163,125 +1164,243 @@ class _NewBattelPollState extends State<NewBattelPoll> {
           ),
         ),
         SizedBox(height: 12.h),
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(
-              child: _buildCompetitorCard(
-                context,
-                0,
-                label1Controller,
-                label1ErrorText,
-              ),
-            ),
-            SizedBox(width: 12.w),
-            Expanded(
-              child: _buildCompetitorCard(
-                context,
-                1,
-                label2Controller,
-                label2ErrorText,
-              ),
-            ),
-          ],
-        ),
+        _buildImagesSection(context),
         if (imageErrorText.isNotEmpty)
           Padding(
             padding: EdgeInsets.only(top: 10.h),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.start,
-              children: [
-                Expanded(
-                  child: Text(
-                    imageErrorText,
-                    style: CustomTextStyles.msgErrorText(context),
-                  ),
-                ),
-              ],
+            child: Text(
+              imageErrorText,
+              style: CustomTextStyles.msgErrorText(context),
+              textAlign: TextAlign.center,
             ),
           ),
+        if (_selectedImages.isNotEmpty) ...[
+          SizedBox(height: 12.h),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: _buildLabelField(
+                  context,
+                  0,
+                  label1Controller,
+                  label1ErrorText,
+                ),
+              ),
+              SizedBox(width: 12.w),
+              if (_selectedImages.length > 1)
+                Expanded(
+                  child: _buildLabelField(
+                    context,
+                    1,
+                    label2Controller,
+                    label2ErrorText,
+                  ),
+                )
+              else
+                const Expanded(child: SizedBox()),
+            ],
+          ),
+        ],
       ],
     );
   }
 
-  Widget _buildCompetitorCard(
+  Widget _buildImagesSection(BuildContext context) {
+    final txt = AppTextColors.of(context);
+
+    if (_selectedImages.isEmpty) {
+      // Empty state - single selection box like NewImagePoll
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          GestureDetector(
+            onTap: _pickImages,
+            child: SizedBox(
+              width: double.infinity,
+              height: 150.h,
+              child: CustomPaint(
+                painter: DottedBorderPainter(
+                  color: Theme.of(
+                    context,
+                  ).colorScheme.onPrimary.withOpacity(0.5),
+                  strokeWidth: 1.5,
+                  gap: 5,
+                ),
+                child: Center(
+                  child: Assets.images.addImage.image(
+                    height: 25.sp,
+                    width: 25.sp,
+                    color: Theme.of(
+                      context,
+                    ).colorScheme.onBackground.withOpacity(0.2),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          SizedBox(height: 8.h),
+          Text(
+            AppLocalizations.of(
+              context,
+            )!.addtwosimilarimagesegoutfitsplacesfood,
+            style: AppTextStyles.bodyText.copyWith(
+              color: txt.muted,
+              fontSize: 10.5.sp,
+              fontWeight: FontWeight.w400,
+            ),
+          ),
+          SizedBox(height: 12.h),
+          SizedBox(
+            width: double.infinity,
+            height: 45,
+            child: OutlinedButton.icon(
+              onPressed: _pickImages,
+              icon: Icon(
+                Icons.add,
+                size: 18,
+                color: Theme.of(context).colorScheme.onPrimary,
+              ),
+              label: Text(
+                AppLocalizations.of(context)!.addoption,
+                style: AppTextStyles.bodyText.copyWith(
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w500,
+                  color: Theme.of(context).colorScheme.onPrimary,
+                ),
+              ),
+              style: OutlinedButton.styleFrom(
+                side: BorderSide(
+                  color: Theme.of(
+                    context,
+                  ).colorScheme.onPrimary.withOpacity(0.8),
+                ),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(AppRadius.button),
+                ),
+              ),
+            ),
+          ),
+        ],
+      );
+    } else {
+      // Selected images - show 2 boxes side by side with edit icon
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              ...List.generate(_selectedImages.length, (i) {
+                return Expanded(
+                  child: Padding(
+                    padding: EdgeInsets.only(
+                      right: i == 0 ? 6.w : 0,
+                      left: i == 1 ? 6.w : 0,
+                    ),
+                    child: GestureDetector(
+                      onTap: () => _onTapEditImage(i),
+                      child: AspectRatio(
+                        aspectRatio: 1.3,
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(AppRadius.button),
+                          child: Stack(
+                            children: [
+                              Positioned.fill(
+                                child: Image.file(
+                                  _selectedImages[i],
+                                  fit: BoxFit.cover,
+                                ),
+                              ),
+                              Positioned(
+                                top: 5.h,
+                                right: 5.w,
+                                child: GestureDetector(
+                                  onTap: () => _onTapEditImage(i),
+                                  child: Container(
+                                    width: 22.w,
+                                    height: 22.h,
+                                    decoration: BoxDecoration(
+                                      color: Theme.of(
+                                        context,
+                                      ).colorScheme.primary,
+                                      shape: BoxShape.circle,
+                                    ),
+                                    child: Icon(
+                                      Icons.edit,
+                                      color: Colors.white,
+                                      size: 12.sp,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                );
+              }),
+              if (_selectedImages.length == 1)
+                const Expanded(child: SizedBox()),
+            ],
+          ),
+          if (_selectedImages.length < maxImages) ...[
+            SizedBox(height: 8.h),
+            Text(
+              'Add 2 images to compare (e.g. outfits, places, food)',
+              style: AppTextStyles.bodyText.copyWith(
+                color: txt.muted,
+                fontSize: 10.5.sp,
+                fontWeight: FontWeight.w400,
+              ),
+            ),
+            SizedBox(height: 12.h),
+            SizedBox(
+              width: double.infinity,
+              height: 45,
+              child: OutlinedButton.icon(
+                onPressed: _pickImages,
+                icon: Icon(
+                  Icons.add,
+                  size: 18,
+                  color: Theme.of(context).colorScheme.onPrimary,
+                ),
+                label: Text(
+                  'Add Option',
+                  style: AppTextStyles.bodyText.copyWith(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w500,
+                    color: Theme.of(context).colorScheme.onPrimary,
+                  ),
+                ),
+                style: OutlinedButton.styleFrom(
+                  side: BorderSide(
+                    color: Theme.of(
+                      context,
+                    ).colorScheme.onPrimary.withOpacity(0.8),
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(AppRadius.button),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ],
+      );
+    }
+  }
+
+  Widget _buildLabelField(
     BuildContext context,
     int index,
     TextEditingController controller,
     String errorText,
   ) {
-    final bool hasImage = _images[index] != null;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        GestureDetector(
-          onTap: () {
-            if (hasImage) {
-              _onTapEditImage(index);
-            } else {
-              _pickMultiImages(index);
-            }
-          },
-          child: AspectRatio(
-            aspectRatio: 1.3,
-            child: hasImage
-                ? Padding(
-                    padding: const EdgeInsets.all(5),
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(AppRadius.button),
-                      child: Stack(
-                        children: [
-                          Positioned.fill(
-                            child: Image.file(
-                              _images[index]!,
-                              fit: BoxFit.cover,
-                            ),
-                          ),
-                          Positioned(
-                            top: 5.h,
-                            right: 5.w,
-                            child: GestureDetector(
-                              onTap: () => _onTapEditImage(index),
-                              child: Container(
-                                width: 22.w,
-                                height: 22.h,
-                                decoration: const BoxDecoration(
-                                  color: AppColors.primaryColor,
-                                  shape: BoxShape.circle,
-                                ),
-                                child: Icon(
-                                  Icons.edit,
-                                  color: Colors.white,
-                                  size: 12.sp,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  )
-                : CustomPaint(
-                    painter: DottedBorderPainter(
-                      color: Theme.of(
-                        context,
-                      ).colorScheme.onPrimary.withOpacity(0.5),
-                      strokeWidth: 1.5,
-                      gap: 5,
-                    ),
-                    child: Center(
-                      child: Assets.images.addImage.image(
-                        height: 25.sp,
-                        width: 25.sp,
-                        color: Theme.of(
-                          context,
-                        ).colorScheme.onBackground.withOpacity(0.2),
-                      ),
-                    ),
-                  ),
-          ),
-        ),
-        SizedBox(height: 12.h),
         SecondryTextfield(
           controller: controller,
           hintText: AppLocalizations.of(context)!.addlabel,

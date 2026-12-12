@@ -14,7 +14,7 @@ import '../../../../../../core/constants/app_radius.dart';
 import '../../../../../../core/themes/app_text_colors.dart';
 import '../../../../../../core/themes/app_text_styles.dart';
 import '../../../../../../languages/l10n/generated/app_localizations.dart';
-import '../../../../../../provider/group_chat_provider.dart';
+import '../../../../../../provider/chat/group_chat_provider.dart';
 import '../../../../../../provider/user_provider.dart';
 import '../../../../../../widgets/appbar/common_appbar.dart';
 import '../../../../../../core/utils/bottomsheet_util.dart';

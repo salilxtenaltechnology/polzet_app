@@ -181,12 +181,24 @@ class _PollVoteNotificationTileState extends State<PollVoteNotificationTile>
         ? fetchedPost.polls.first
         : null;
 
-    // Before cache loads → show 0; after cache → show real sum
+    final bool isTotalVotes =
+        widget.notification.type.toUpperCase() == 'TOTAL_VOTES';
+
+    // Before cache loads → show 0 (or meta.count for TOTAL_VOTES); after cache → show real sum
     final int totalVotes = fetchedPost != null
         ? _totalVotesFromPost(fetchedPost)
-        : 0;
+        : (isTotalVotes ? (widget.notification.meta?.count ?? 0) : 0);
 
     final String? avatarUrl = widget.notification.actor.avatarUrl;
+    final String totalVotesMessage =
+        (widget.notification.message != null &&
+            widget.notification.message!.trim().isNotEmpty)
+        ? widget.notification.message!.trim()
+        : (widget.notification.meta?.body?.trim().isNotEmpty == true
+              ? widget.notification.meta!.body!.trim()
+              : (widget.notification.title.trim().isNotEmpty
+                    ? widget.notification.title.trim()
+                    : 'Your poll received votes.'));
 
     return AnimatedContainer(
       duration: const Duration(milliseconds: 200),
@@ -215,33 +227,48 @@ class _PollVoteNotificationTileState extends State<PollVoteNotificationTile>
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.center,
                     children: [
-                      _buildLeadingThumbnail(avatarUrl),
+                      isTotalVotes
+                          ? _buildTotalVotesThumbnail(
+                              widget.notification.post?.imageUrl,
+                            )
+                          : _buildLeadingThumbnail(avatarUrl),
                       SizedBox(width: 12.w),
                       Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             RichText(
-                              text: TextSpan(
-                                children: [
-                                  TextSpan(
-                                    text: widget.notification.actor.name,
-                                    style: AppTextStyles.bodyText.copyWith(
-                                      color: txt.title,
-                                      fontWeight: FontWeight.w600,
-                                      fontSize: 14.5,
+                              text: isTotalVotes
+                                  ? TextSpan(
+                                      text: totalVotesMessage,
+                                      style: AppTextStyles.bodyText.copyWith(
+                                        color: txt.title,
+                                        fontWeight: FontWeight.w500,
+                                        fontSize: 14.5,
+                                      ),
+                                    )
+                                  : TextSpan(
+                                      children: [
+                                        TextSpan(
+                                          text: widget.notification.actor.name,
+                                          style: AppTextStyles.bodyText
+                                              .copyWith(
+                                                color: txt.title,
+                                                fontWeight: FontWeight.w600,
+                                                fontSize: 14.5,
+                                              ),
+                                        ),
+                                        TextSpan(
+                                          text: ' voted on your poll!',
+                                          style: AppTextStyles.bodyText
+                                              .copyWith(
+                                                color: txt.title,
+                                                fontWeight: FontWeight.w500,
+                                                fontSize: 14.5,
+                                              ),
+                                        ),
+                                      ],
                                     ),
-                                  ),
-                                  TextSpan(
-                                    text: ' voted on your poll!',
-                                    style: AppTextStyles.bodyText.copyWith(
-                                      color: txt.title,
-                                      fontWeight: FontWeight.w500,
-                                      fontSize: 14.5,
-                                    ),
-                                  ),
-                                ],
-                              ),
                             ),
                             SizedBox(height: 4.h),
                             Text(
@@ -361,9 +388,8 @@ class _PollVoteNotificationTileState extends State<PollVoteNotificationTile>
         pType == 'this or that' ||
         pType == 'this-or-that';
 
-    final bool isHotTake = pType == 'hot_take' ||
-        pType == 'hot take' ||
-        pType == 'hot-take';
+    final bool isHotTake =
+        pType == 'hot_take' || pType == 'hot take' || pType == 'hot-take';
 
     if (isBattle || isThisOrThat) {
       final bool hasImages = poll.options.any((o) => o.image != null);
@@ -419,12 +445,6 @@ class _PollVoteNotificationTileState extends State<PollVoteNotificationTile>
               .firstWhere((o) => o.image != null, orElse: () => poll.options[0])
               .image);
 
-    final double maxPercentage = poll.options.isEmpty
-        ? 0.0
-        : poll.options
-            .map((o) => o.percentage)
-            .reduce((a, b) => a > b ? a : b);
-
     return GestureDetector(
       onTap: () {
         final String? postId = widget.notification.meta?.postId?.toString();
@@ -474,15 +494,117 @@ class _PollVoteNotificationTileState extends State<PollVoteNotificationTile>
               ),
             ),
           ],
-          ...poll.options.map(
-            (o) => _buildTextOptionRow(
+          ...List.generate(
+            poll.options.length,
+            (index) => _buildHotTakeOptionRow(
               context,
-              o,
+              poll.options[index],
               totalVotes,
-              o.percentage == maxPercentage,
+              index: index,
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _buildHotTakeOptionRow(
+    BuildContext context,
+    SinglePostPollOption option,
+    int totalVotes, {
+    required int index,
+  }) {
+    final isDarkMode = Theme.of(context).brightness == Brightness.dark;
+    final optionText = option.text?.trim() ?? '';
+    final normalized = optionText.toLowerCase();
+    final bool isDisagree =
+        normalized == 'disagree' || (normalized != 'agree' && index == 1);
+
+    final int voteCount = int.tryParse(option.voteCount) ?? 0;
+    double percentage = option.percentage;
+    if (percentage == 0.0 && totalVotes > 0 && voteCount > 0) {
+      percentage = (voteCount / totalVotes) * 100;
+    }
+    final double fillFactor = (percentage / 100.0).clamp(0.0, 1.0);
+
+    final Color bgColor = isDisagree
+        ? (isDarkMode ? const Color(0xFF201315) : const Color(0xFFFDE5E5))
+        : (isDarkMode ? const Color(0xFF101F1B) : const Color(0xFFECFDF5));
+    final Color fillColor = isDisagree
+        ? (isDarkMode ? const Color(0xFF4C1D24) : const Color(0xFFFECACA))
+        : (isDarkMode
+              ? const Color(0xFF0F3A2E)
+              : const Color(0xFF16A34A).withOpacity(0.2));
+    final Color borderColor = isDisagree
+        ? (isDarkMode
+              ? const Color(0xFFCB5B5B).withOpacity(0.5)
+              : Colors.transparent)
+        : (isDarkMode ? const Color(0xFF19322A) : Colors.transparent);
+    final Color accentColor = isDisagree
+        ? (isDarkMode ? const Color(0xFFE53E3E) : const Color(0xFFC81E1E))
+        : (isDarkMode ? const Color(0xFF10B981) : const Color(0xFF059669));
+    final String iconPath = isDisagree
+        ? Assets.images.icDisagree.path
+        : Assets.images.icAgree.path;
+    final String label = optionText.isNotEmpty
+        ? optionText
+        : (isDisagree ? 'Disagree' : 'Agree');
+
+    return Container(
+      height: 47,
+      margin: const EdgeInsets.only(bottom: 12),
+      decoration: BoxDecoration(
+        color: bgColor,
+        border: Border.all(color: borderColor, width: isDisagree ? 1 : 1.5),
+        borderRadius: BorderRadius.circular(AppRadius.card),
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(AppRadius.card),
+        child: Stack(
+          children: [
+            if (fillFactor > 0)
+              Positioned.fill(
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: FractionallySizedBox(
+                    widthFactor: fillFactor,
+                    child: Container(color: fillColor),
+                  ),
+                ),
+              ),
+            Center(
+              child: Padding(
+                padding: EdgeInsets.symmetric(horizontal: 14.w),
+                child: Row(
+                  children: [
+                    Image.asset(iconPath, height: 22, width: 22),
+                    SizedBox(width: 10.w),
+                    Expanded(
+                      child: Text(
+                        label,
+                        style: AppTextStyles.sectionHeading.copyWith(
+                          color: accentColor,
+                          fontSize: 14,
+                          fontWeight: FontWeight.w400,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    Text(
+                      '${percentage.toStringAsFixed(0)}%',
+                      style: AppTextStyles.sectionHeading.copyWith(
+                        color: accentColor,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -553,37 +675,21 @@ class _PollVoteNotificationTileState extends State<PollVoteNotificationTile>
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     Expanded(
-                      child: options.isNotEmpty && options[0].image != null
-                          ? _pollImageBox(
-                              options[0].image!.resolvedUrl(
-                                ApiConfig.baseUrlImage,
-                              ),
-                              borderRadius: 10.r,
-                              shouldBlur: shouldBlurOption0,
-                            )
-                          : Container(
-                              decoration: BoxDecoration(
-                                color: Colors.grey.withOpacity(0.15),
-                                borderRadius: BorderRadius.circular(10.r),
-                              ),
-                            ),
+                      child: _buildBattleOptionCard(
+                        context,
+                        option: options.isNotEmpty ? options[0] : null,
+                        totalVotes: totalVotes,
+                        shouldBlur: shouldBlurOption0,
+                      ),
                     ),
                     SizedBox(width: 10.w),
                     Expanded(
-                      child: options.length > 1 && options[1].image != null
-                          ? _pollImageBox(
-                              options[1].image!.resolvedUrl(
-                                ApiConfig.baseUrlImage,
-                              ),
-                              borderRadius: 10.r,
-                              shouldBlur: shouldBlurOption1,
-                            )
-                          : Container(
-                              decoration: BoxDecoration(
-                                color: Colors.grey.withOpacity(0.15),
-                                borderRadius: BorderRadius.circular(10.r),
-                              ),
-                            ),
+                      child: _buildBattleOptionCard(
+                        context,
+                        option: options.length > 1 ? options[1] : null,
+                        totalVotes: totalVotes,
+                        shouldBlur: shouldBlurOption1,
+                      ),
                     ),
                   ],
                 ),
@@ -627,7 +733,117 @@ class _PollVoteNotificationTileState extends State<PollVoteNotificationTile>
     );
   }
 
+  Widget _buildBattleOptionCard(
+    BuildContext context, {
+    required SinglePostPollOption? option,
+    required int totalVotes,
+    required bool shouldBlur,
+  }) {
+    final String optionText = option?.text?.trim() ?? '';
+    final int voteCount = option != null
+        ? (int.tryParse(option.voteCount) ?? 0)
+        : 0;
+    double percentage = option?.percentage ?? 0.0;
+    if (percentage == 0.0 && totalVotes > 0 && voteCount > 0) {
+      percentage = (voteCount / totalVotes) * 100;
+    }
+    final bool showPercentage = percentage.toStringAsFixed(0) != '0';
+
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(10.r),
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          if (option != null && option.image != null)
+            _pollImageBox(
+              option.image!.resolvedUrl(ApiConfig.baseUrlImage),
+              borderRadius: 10.r,
+              shouldBlur: shouldBlur,
+            )
+          else
+            Container(
+              decoration: BoxDecoration(
+                color: Colors.grey.withOpacity(0.15),
+                borderRadius: BorderRadius.circular(10.r),
+              ),
+            ),
+          Container(color: Colors.black.withOpacity(0.35)),
+          if (option != null && (optionText.isNotEmpty || showPercentage))
+            Center(
+              child: Padding(
+                padding: EdgeInsets.symmetric(horizontal: 10.w),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (optionText.isNotEmpty)
+                      Text(
+                        optionText,
+                        textAlign: TextAlign.center,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTextStyles.bodyText.copyWith(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w500,
+                          color: Colors.white,
+                        ),
+                      ),
+                    if (optionText.isNotEmpty && showPercentage)
+                      SizedBox(height: 2.h),
+                    if (showPercentage)
+                      Text(
+                        '${percentage.toStringAsFixed(0)}%',
+                        textAlign: TextAlign.center,
+                        style: AppTextStyles.bodyText.copyWith(
+                          fontSize: 16.sp,
+                          fontWeight: FontWeight.w700,
+                          color: Colors.white,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
   // ── Leading thumbnail ──────────────────────────────────────────────────────
+
+  Widget _buildTotalVotesThumbnail(String? postImageUrl) {
+    Widget fallbackIcon() {
+      return Container(
+        width: 33.w,
+        height: 33.w,
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(AppRadius.button),
+          color: Theme.of(context).colorScheme.onPrimary.withOpacity(0.15),
+        ),
+        alignment: Alignment.center,
+        child: Image.asset(
+          Assets.images.icVote.path,
+          width: 18.w,
+          height: 18.w,
+          color: Theme.of(context).colorScheme.onPrimary,
+        ),
+      );
+    }
+
+    if (postImageUrl == null || postImageUrl.trim().isEmpty) {
+      return fallbackIcon();
+    }
+
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(AppRadius.button),
+      child: Image.network(
+        _resolveImageUrl(postImageUrl.trim()),
+        width: 33.w,
+        height: 33.w,
+        fit: BoxFit.cover,
+        errorBuilder: (_, __, ___) => fallbackIcon(),
+      ),
+    );
+  }
 
   Widget _buildLeadingThumbnail(String? avatarUrl) {
     final bool hasNetworkAvatar =
@@ -881,6 +1097,38 @@ class _PollVoteNotificationTileState extends State<PollVoteNotificationTile>
     //     .toList();
     // final int extra = entries.length > 3 ? entries.length - 3 : 0;
 
+    final List<SinglePostPollOption> imageOptions =
+        options.where((o) => o.image != null).toList();
+
+    double optionPercentage(SinglePostPollOption option) {
+      final int voteCount = int.tryParse(option.voteCount) ?? 0;
+      double pct = option.percentage;
+      if (pct == 0.0 && totalVotes > 0 && voteCount > 0) {
+        pct = (voteCount / totalVotes) * 100;
+      }
+      return pct;
+    }
+
+    int highestIdx = 0;
+    double highestPct =
+        imageOptions.isNotEmpty ? optionPercentage(imageOptions[0]) : 0.0;
+    for (int i = 1; i < imageOptions.length; i++) {
+      final pct = optionPercentage(imageOptions[i]);
+      if (pct > highestPct) {
+        highestPct = pct;
+        highestIdx = i;
+      }
+    }
+
+    final SinglePostPollOption? firstOption =
+        imageOptions.isNotEmpty ? imageOptions[highestIdx] : null;
+    final List<SinglePostPollOption> remainingOptions = [
+      for (int i = 0; i < imageOptions.length; i++)
+        if (i != highestIdx) imageOptions[i],
+    ];
+    final int extraCount =
+        imageOptions.length > 2 ? imageOptions.length - 2 : 0;
+
     return GestureDetector(
       onTap: () {
         final String? postId = widget.notification.meta?.postId?.toString();
@@ -916,144 +1164,121 @@ class _PollVoteNotificationTileState extends State<PollVoteNotificationTile>
             ),
             SizedBox(height: 12.h),
           ],
-          SizedBox(
-            height: 160.h,
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (options.isNotEmpty && options[0].image != null)
+          if (firstOption != null)
+            SizedBox(
+              height: 160.h,
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
                   Expanded(
-                    flex: 2,
-                    child: _pollImageBox(
-                      options[0].image!.resolvedUrl(ApiConfig.baseUrlImage),
-                      borderRadius: 10.r,
+                    child: _buildImagePollOptionCard(
+                      context,
+                      option: firstOption,
+                      percentage: highestPct,
+                      shouldBlur: false,
                     ),
                   ),
-                if (options.length > 1) ...[
-                  SizedBox(width: 8.w),
-                  Expanded(
-                    flex: 1,
-                    child: Column(
-                      children: [
-                        if (options[1].image != null)
-                          Expanded(
-                            child: _pollImageBox(
-                              options[1].image!.resolvedUrl(
-                                ApiConfig.baseUrlImage,
-                              ),
-                              borderRadius: 10.r,
-                              shouldBlur: true,
-                            ),
-                          ),
-                        if (options.length > 2 && options[2].image != null) ...[
-                          SizedBox(height: 8.h),
-                          Expanded(
-                            child: ClipRRect(
-                              borderRadius: BorderRadius.circular(10.r),
-                              child: Stack(
-                                fit: StackFit.expand,
-                                children: [
-                                  _pollImageBox(
-                                    options[2].image!.resolvedUrl(
-                                      ApiConfig.baseUrlImage,
-                                    ),
-                                    borderRadius: 10.r,
-                                    shouldBlur: true,
-                                  ),
-                                  if (options.length > 3)
-                                    Container(
-                                      decoration: BoxDecoration(
-                                        color: Colors.black.withOpacity(0.55),
-                                      ),
-                                      alignment: Alignment.center,
-                                      child: Text(
-                                        '+${options.length - 3} more',
-                                        style: TextStyle(
-                                          color: Colors.white,
-                                          fontWeight: FontWeight.bold,
-                                          fontSize: 13.sp,
-                                        ),
-                                      ),
-                                    ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ],
-                      ],
+                  if (remainingOptions.isNotEmpty) ...[
+                    SizedBox(width: 8.w),
+                    Expanded(
+                      child: _buildImagePollOptionCard(
+                        context,
+                        option: remainingOptions[0],
+                        percentage: optionPercentage(remainingOptions[0]),
+                        shouldBlur: true,
+                        extraCount: extraCount,
+                      ),
                     ),
-                  ),
+                  ],
                 ],
-              ],
+              ),
             ),
-          ),
           const SizedBox(height: 12),
-          // Row(
-          //   mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          //   children: [
-          //     Row(
-          //       children: [
-          //         if (displayVoters.isNotEmpty)
-          //           SizedBox(
-          //             width: (24 + (displayVoters.length - 1) * 14.0).w,
-          //             height: 24.w,
-          //             child: Stack(
-          //               children: List.generate(displayVoters.length, (i) {
-          //                 final ImageProvider? provider =
-          //                     displayVoters[i].value;
-          //                 if (provider == null) return const SizedBox.shrink();
-          //                 return Positioned(
-          //                   left: i * 14.0.w,
-          //                   child: Container(
-          //                     width: 24.w,
-          //                     height: 24.w,
-          //                     decoration: BoxDecoration(
-          //                       shape: BoxShape.circle,
-          //                       border: Border.all(
-          //                         color: Theme.of(context).colorScheme.surface,
-          //                         width: 1.5,
-          //                       ),
-          //                       image: DecorationImage(
-          //                         image: provider,
-          //                         fit: BoxFit.cover,
-          //                         onError: (_, __) {},
-          //                       ),
-          //                     ),
-          //                   ),
-          //                 );
-          //               }),
-          //             ),
-          //           ),
-          //         if (extra > 0)
-          //           Padding(
-          //             padding: EdgeInsets.only(
-          //               left: displayVoters.isNotEmpty ? 6.w : 0,
-          //             ),
-          //             child: Text(
-          //               '+$extra',
-          //               style: AppTextStyles.subText.copyWith(
-          //                 color: Theme.of(
-          //                   context,
-          //                 ).colorScheme.onBackground.withOpacity(0.6),
-          //                 fontSize: 13.sp,
-          //                 fontWeight: FontWeight.w500,
-          //               ),
-          //             ),
-          //           ),
-          //       ],
-          //     ),
-          //     Text(
-          //       '$totalVotes votes',
-          //       style: AppTextStyles.subText.copyWith(
-          //         color: Theme.of(
-          //           context,
-          //         ).colorScheme.onBackground.withOpacity(0.5),
-          //         fontSize: 11.sp,
-          //       ),
-          //     ),
-          //   ],
-          // ),
         ],
+      ),
+    );
+  }
+
+  Widget _buildImagePollOptionCard(
+    BuildContext context, {
+    required SinglePostPollOption option,
+    required double percentage,
+    required bool shouldBlur,
+    int extraCount = 0,
+  }) {
+    final String optionText = option.text?.trim() ?? '';
+    final bool showPercentage = percentage.toStringAsFixed(0) != '0';
+
+    return Container(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(10.r),
+        border: Border.all(
+          color: Theme.of(context).colorScheme.outline.withOpacity(0.5),
+          width: 1,
+        ),
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(10.r),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            _pollImageBox(
+              option.image!.resolvedUrl(ApiConfig.baseUrlImage),
+              borderRadius: 10.r,
+              shouldBlur: shouldBlur,
+            ),
+            Container(
+              color: Colors.black.withOpacity(extraCount > 0 ? 0.35 : 0.25),
+            ),
+            if (extraCount > 0)
+              Center(
+                child: Text(
+                  '+$extraCount more',
+                  textAlign: TextAlign.center,
+                  style: AppTextStyles.bodyText.copyWith(
+                    color: Colors.white,
+                    fontWeight: FontWeight.w700,
+                    fontSize: 16,
+                  ),
+                ),
+              )
+            else if (optionText.isNotEmpty || showPercentage)
+              Center(
+                child: Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 10.w),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (optionText.isNotEmpty)
+                        Text(
+                          optionText,
+                          textAlign: TextAlign.center,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppTextStyles.bodyText.copyWith(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w600,
+                            color: Colors.white,
+                          ),
+                        ),
+                      if (optionText.isNotEmpty && showPercentage)
+                        SizedBox(height: 2.h),
+                      if (showPercentage)
+                        Text(
+                          '${percentage.toStringAsFixed(0)}%',
+                          textAlign: TextAlign.center,
+                          style: AppTextStyles.bodyText.copyWith(
+                            fontSize: 15.sp,
+                            fontWeight: FontWeight.w700,
+                            color: Colors.white,
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }

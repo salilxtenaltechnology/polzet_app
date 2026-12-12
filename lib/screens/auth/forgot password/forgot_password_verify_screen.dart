@@ -41,11 +41,10 @@ class ForgotPasswordVerifyScreen extends StatefulWidget {
 
 class _ForgotPasswordVerifyScreenState
     extends State<ForgotPasswordVerifyScreen> {
-  final List<TextEditingController> _otpControllers = List.generate(
-    6,
-    (_) => TextEditingController(),
-  );
-  final List<FocusNode> _focusNodes = List.generate(6, (_) => FocusNode());
+  int get _otpLength => widget.isMobile ? 4 : 6;
+
+  late final List<TextEditingController> _otpControllers;
+  late final List<FocusNode> _focusNodes;
 
   String _otpError = '';
   bool _isVerifying = false;
@@ -58,6 +57,11 @@ class _ForgotPasswordVerifyScreenState
   @override
   void initState() {
     super.initState();
+    _otpControllers = List.generate(
+      _otpLength,
+      (_) => TextEditingController(),
+    );
+    _focusNodes = List.generate(_otpLength, (_) => FocusNode());
     _secondsRemaining = 60;
     _startTimer();
   }
@@ -98,8 +102,11 @@ class _ForgotPasswordVerifyScreenState
     if (_isVerifying) return;
     final otp = _otpValue;
 
-    if (otp.length < 6) {
-      setState(() => _otpError = AppLocalizations.of(context)!.pleaseenterthecompletesixdigitcode);
+    if (otp.length < _otpLength) {
+      final msg = AppLocalizations.of(context)!.pleaseenterthecompletesixdigitcode;
+      setState(
+        () => _otpError = widget.isMobile ? msg.replaceAll('6', '4') : msg,
+      );
       return;
     }
 
@@ -280,7 +287,7 @@ class _ForgotPasswordVerifyScreenState
         ),
         onChanged: (val) {
           setState(() => _otpError = '');
-          if (val.isNotEmpty && index < 5) {
+          if (val.isNotEmpty && index < _otpLength - 1) {
             _focusNodes[index + 1].requestFocus();
           } else if (val.isEmpty && index > 0) {
             _focusNodes[index - 1].requestFocus();
@@ -346,7 +353,10 @@ class _ForgotPasswordVerifyScreenState
                     height: 1.4,
                   ),
                   children: [
-                     TextSpan(text: '${AppLocalizations.of(context)!.enterthesixdigitcodesentto} '),
+                    TextSpan(
+                      text:
+                          '${widget.isMobile ? AppLocalizations.of(context)!.enterthesixdigitcodesentto.replaceAll('6', '4') : AppLocalizations.of(context)!.enterthesixdigitcodesentto} ',
+                    ),
                     TextSpan(
                       text: widget.maskedContact,
                       style: AppTextStyles.bodyText.copyWith(
@@ -363,8 +373,18 @@ class _ForgotPasswordVerifyScreenState
 
               // ── OTP boxes ───────────────────────────────────────────────────
               Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: List.generate(6, _buildOTPBox),
+                mainAxisAlignment: widget.isMobile
+                    ? MainAxisAlignment.start
+                    : MainAxisAlignment.spaceBetween,
+                children: List.generate(_otpLength, (i) {
+                  if (!widget.isMobile) return _buildOTPBox(i);
+                  return Padding(
+                    padding: EdgeInsets.only(
+                      right: i < _otpLength - 1 ? 16 : 0,
+                    ),
+                    child: _buildOTPBox(i),
+                  );
+                }),
               ),
               if (_otpError.isNotEmpty)
                 Padding(

@@ -10,7 +10,6 @@ import '../../../data/token/shared_preferences.dart';
 import '../../../screens/home/home_imports.dart';
 import '../../../screens/terms_acceptance/terms_acceptance.dart';
 import '../../api_service.dart';
-import '../fcm/fcm_service.dart';
 import '../notification/notification_services.dart';
 
 class GoogleAuthService {
@@ -133,14 +132,11 @@ class GoogleAuthService {
       await SharedPrefService.setString('username', user['username'] ?? '');
       await SharedPrefService.setString('email', user['email'] ?? '');
 
-      await NotificationService().initialize();
-      await NotificationService().connectToWebSocket(accessToken);
-
-      final fcmToken = await NotificationService().getFCMToken();
-      if (fcmToken != null) {
-        final platform = Platform.isAndroid ? 'android' : 'ios';
-        await FcmApiService.registerFcmToken(fcmToken, platform);
-      }
+      unawaited(
+        NotificationService().initialize().catchError(
+          (e) => debugPrint('⚠️ NotificationService init error: $e'),
+        ),
+      );
 
       onLoadingDone();
 

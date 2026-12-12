@@ -2894,7 +2894,7 @@ class AppLocalizationsHi extends AppLocalizations {
   String get createpost => 'पोस्ट बनाएँ';
 
   @override
-  String get sharephotosandthoughts => 'फ़ोटो और विचार साझा करें';
+  String get sharephotosandthoughts => 'फ़ोटो, वीडियो और विचार साझा करें';
 
   @override
   String get privateconversationsshareddiscussions =>

@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
-import '../../../../core/constants/app_icons.dart';
-import '../../../../core/themes/app_text_colors.dart';
-import '../../../../core/themes/app_text_styles.dart';
-import '../../../../models/poll/inspired_poll_data.dart';
-import '../../../../widgets/image/app_cached_network_image.dart';
+import '../../../../../core/constants/app_icons.dart';
+import '../../../../../core/themes/app_text_colors.dart';
+import '../../../../../core/themes/app_text_styles.dart';
+import '../../../../../models/poll/inspired_poll_data.dart';
+import '../../../../../widgets/image/app_cached_network_image.dart';
 
 class InspiredPollCard extends StatelessWidget {
   final InspiredPollData inspiredData;
